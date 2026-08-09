@@ -4,7 +4,7 @@ RemoMouse turns a first-generation Siri Remote into a precise, app-aware mouse a
 
 ## Status
 
-Hardware validation is in progress. The current branch builds a local probe that determines which GameController and CoreHID inputs macOS exposes for the paired black Siri Remote. It does not generate system-wide pointer events yet.
+The first usable local build is available. It runs in the menu bar, reads the paired first-generation Siri Remote through macOS HID, and maps its touch surface and physical click to the Mac pointer. Menu acts as secondary click. Pointer speed and pause/resume are available from the menu-bar popover.
 
 ## Requirements
 
@@ -16,9 +16,11 @@ Hardware validation is in progress. The current branch builds a local probe that
 
 ```bash
 swift test --parallel
-Scripts/package-probe-app.sh debug
-open .build/RemoMouseProbe.app
+Scripts/package-app.sh release
+open .build/RemoMouse.app
 ```
+
+On first launch, grant RemoMouse access in System Settings → Privacy & Security → Accessibility. Press a remote button to wake it after it has been idle.
 
 ## Privacy
 

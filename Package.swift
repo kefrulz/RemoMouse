@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "RemoMouseHardware", targets: ["RemoMouseHardware"]),
         .library(name: "RemoMouseCapture", targets: ["RemoMouseCapture"]),
         .executable(name: "RemoMouseProbe", targets: ["RemoMouseProbe"]),
+        .executable(name: "RemoMouse", targets: ["RemoMouseApp"]),
     ],
     targets: [
         .target(
@@ -22,6 +23,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("CoreHID"),
                 .linkedFramework("GameController"),
+                .linkedFramework("IOKit"),
             ]
         ),
         .target(
@@ -38,6 +40,15 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI"),
+            ]
+        ),
+        .executableTarget(
+            name: "RemoMouseApp",
+            dependencies: ["RemoMouseHardware"],
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("ApplicationServices"),
                 .linkedFramework("SwiftUI"),
             ]
         ),
