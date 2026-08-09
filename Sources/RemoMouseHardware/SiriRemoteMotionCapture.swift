@@ -12,6 +12,30 @@ public struct SiriRemoteRawMotionReport: Sendable {
     }
 }
 
+public enum SiriRemoteMotionCaptureEncoder {
+    private struct Record: Encodable {
+        let reportID: UInt32
+        let bytes: Data
+        let timestampNanoseconds: UInt64
+    }
+
+    public static func encode(_ reports: [SiriRemoteRawMotionReport]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var output = Data()
+
+        for report in reports {
+            output.append(try encoder.encode(Record(
+                reportID: report.reportID,
+                bytes: report.bytes,
+                timestampNanoseconds: report.timestampNanoseconds
+            )))
+            output.append(0x0A)
+        }
+        return output
+    }
+}
+
 public struct SiriRemoteMotionCaptureBudget: Sendable {
     public enum Decision: Equatable, Sendable {
         case accepted

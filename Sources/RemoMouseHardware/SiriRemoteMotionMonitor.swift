@@ -86,6 +86,16 @@ public final class SiriRemoteMotionMonitor: @unchecked Sendable {
         let key = Self.key(for: device)
         guard reportBuffers[key] == nil else { return }
 
+        let requestedInterval = NSNumber(value: 8_000)
+        guard IOHIDDeviceSetProperty(
+            device,
+            kIOHIDReportIntervalKey as CFString,
+            requestedInterval
+        ) else {
+            continuation?.yield(.warning("The Siri Remote sensor rejected its sampling interval"))
+            return
+        }
+
         let property = IOHIDDeviceGetProperty(device, kIOHIDMaxInputReportSizeKey as CFString)
         let advertised = (property as? NSNumber)?.intValue ?? 256
         let buffer = ReportBuffer(capacity: max(advertised, 256))

@@ -40,6 +40,43 @@ struct RemoMouseApp: App {
 
                 Divider()
 
+                if model.isCapturingMotion {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("Motion diagnostics", systemImage: "gyroscope")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text("\(model.motionCaptureElapsed)s / 20s")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        ProgressView(value: Double(model.motionCaptureElapsed), total: 20)
+                        Text(model.motionCaptureInstruction)
+                            .font(.headline)
+                        Text("\(model.motionCaptureReportCount) sensor reports")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Cancel Capture", role: .cancel) {
+                            model.cancelMotionCapture()
+                        }
+                    }
+                } else {
+                    Button("Capture Motion Diagnostics…", systemImage: "gyroscope") {
+                        model.startMotionCapture()
+                    }
+                    if !model.motionCaptureStatus.isEmpty {
+                        Text(model.motionCaptureStatus)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("20 seconds. Raw sensor data stays on this Mac.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Divider()
+
                 Button(model.isEnabled ? "Pause RemoMouse" : "Enable RemoMouse",
                        systemImage: model.isEnabled ? "pause.fill" : "play.fill") {
                     model.toggle()
