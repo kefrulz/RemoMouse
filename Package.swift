@@ -68,5 +68,9 @@ let package = Package(
             name: "RemoMouseCaptureTests",
             dependencies: ["RemoMouseCapture"]
         ),
+        .testTarget(
+            name: "RemoMouseAppTests",
+            dependencies: ["RemoMouseApp"]
+        ),
     ]
 )

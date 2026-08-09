@@ -12,24 +12,21 @@ enum RemoMouseInputMode: String {
 @MainActor
 final class PointerController {
     var speed = 7.0
+    private var profile = SiriRemoteErgonomicProfile.balanced
     private var lastTouch: SiriRemoteTouch?
     private var lastX: Double?
     private var lastY: Double?
-    private var lastMultitouch: SiriRemoteMultitouchSample?
+    private var latestMultitouch: SiriRemoteMultitouchSample?
     private var lastButtonMask: UInt8 = 0
-    private var scrollFilter = SiriRemoteScrollFilter()
-    private var clickGuard = SiriRemoteClickGuard()
     private var clickSequence = SiriRemoteClickSequence(
         interval: NSEvent.doubleClickInterval,
         maximumDistance: 4
     )
     private var leftClickState = 1
-    private var touchIntentFilter = SiriRemoteTouchIntentFilter()
+    private var touchSession = SiriRemoteTouchSessionInterpreter()
+    private var isDragging = false
     private var scrollGestureActive = false
     private var scrollMomentumTask: Task<Void, Never>?
-    private var smoothedPointerX = 0.0
-    private var smoothedPointerY = 0.0
-    private var lastPointerTimestamp: TimeInterval?
     private var airPointerFilter = SiriRemoteAirPointerFilter()
 
     var isTrusted: Bool { AXIsProcessTrusted() }
@@ -37,6 +34,12 @@ final class PointerController {
     func requestAccessibility() {
         let options = ["AXTrustedCheckOptionPrompt": true]
         _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    func apply(profile: SiriRemoteErgonomicProfile) {
+        releaseAll()
+        self.profile = profile.validated()
+        speed = self.profile.pointerSpeed
     }
 
     func handle(_ frame: SiriRemoteFrame) {
@@ -62,80 +65,15 @@ final class PointerController {
     }
 
     func handle(_ sample: SiriRemoteMultitouchSample, mode: RemoMouseInputMode) {
-        let timestamp = ProcessInfo.processInfo.systemUptime
-        guard sample.isContact else {
-            finishScrollGesture(timestamp: timestamp)
-            lastMultitouch = nil
-            smoothedPointerX = 0
-            smoothedPointerY = 0
-            lastPointerTimestamp = nil
-            touchIntentFilter.reset()
-            return
-        }
-        let touchIntent = touchIntentFilter.update(
-            x: sample.x,
-            y: sample.y,
-            isContact: true
+        if sample.isContact { cancelScrollMomentum() }
+        latestMultitouch = sample.isContact ? sample : nil
+        let actions = touchSession.update(
+            sample: sample,
+            physicalPressed: lastButtonMask & 0x80 != 0,
+            profile: profile,
+            forceScroll: sample.touchCount > 1 || mode == .scroll || mode == .airPointer
         )
-        guard let prior = lastMultitouch else {
-            cancelScrollMomentum()
-            smoothedPointerX = 0
-            smoothedPointerY = 0
-            lastPointerTimestamp = sample.timestamp > 0 ? sample.timestamp : timestamp
-            lastMultitouch = sample
-            return
-        }
-
-        let dx = sample.x - prior.x
-        let dy = sample.y - prior.y
-        guard abs(dx) < 0.35, abs(dy) < 0.35 else {
-            lastMultitouch = sample
-            return
-        }
-
-        if clickGuard.suppressesMotion(timestamp: timestamp) {
-            lastMultitouch = sample
-            return
-        }
-
-        if sample.touchCount > 1 || mode == .scroll || mode == .airPointer || touchIntent == .verticalScroll {
-            let pixels = scrollFilter.update(
-                dx: dx,
-                dy: dy,
-                contactArea: sample.contactArea,
-                scale: speed * 28,
-                timestamp: timestamp
-            )
-            if pixels != .zero {
-                scroll(
-                    pixels,
-                    phase: scrollGestureActive ? .changed : .began
-                )
-                scrollGestureActive = true
-            }
-        } else if touchIntent == .pointer {
-            let distance = hypot(dx, dy)
-            let areaFactor = min(max((sample.contactArea - 0.002) / 0.010, 0), 1)
-            let deadZone = 0.00045 + areaFactor * 0.00075
-            let sampleTimestamp = sample.timestamp > 0 ? sample.timestamp : timestamp
-            let elapsed = max(sampleTimestamp - (lastPointerTimestamp ?? sampleTimestamp), 1.0 / 240.0)
-            lastPointerTimestamp = sampleTimestamp
-            guard distance >= deadZone else {
-                lastMultitouch = sample
-                return
-            }
-
-            let measuredVelocity = min(distance / elapsed, 3)
-            let hardwareVelocity = min(hypot(sample.velocityX, sample.velocityY), 3)
-            let velocity = max(measuredVelocity, hardwareVelocity)
-            let gain = 0.92 + min(velocity * 0.75, 1.88)
-            let smoothing = min(max(0.30 + velocity * 0.16 - areaFactor * 0.08, 0.22), 0.76)
-            smoothedPointerX += (dx - smoothedPointerX) * smoothing
-            smoothedPointerY += (dy - smoothedPointerY) * smoothing
-            move(dx: smoothedPointerX * speed * 105 * gain,
-                 dy: -smoothedPointerY * speed * 105 * gain)
-        }
-        lastMultitouch = sample
+        handle(actions)
     }
 
     func handle(_ sample: MotionSample) {
@@ -152,6 +90,7 @@ final class PointerController {
     }
 
     func releaseAll() {
+        handle(touchSession.cancel())
         cancelScrollMomentum()
         if scrollGestureActive {
             scroll(.zero, phase: .ended, allowZero: true)
@@ -165,14 +104,9 @@ final class PointerController {
         lastTouch = nil
         lastX = nil
         lastY = nil
-        lastMultitouch = nil
-        smoothedPointerX = 0
-        smoothedPointerY = 0
-        lastPointerTimestamp = nil
+        latestMultitouch = nil
+        isDragging = false
         airPointerFilter.reset()
-        scrollFilter.reset()
-        touchIntentFilter.reset()
-        clickGuard.setPressed(false, timestamp: ProcessInfo.processInfo.systemUptime)
         clickSequence.reset()
         leftClickState = 1
     }
@@ -209,10 +143,6 @@ final class PointerController {
                     y: position.y
                 )
             }
-            clickGuard.setPressed(
-                mask & 0x80 != 0,
-                timestamp: timestamp
-            )
             postMouse(
                 mask & 0x80 != 0 ? .leftMouseDown : .leftMouseUp,
                 button: .left,
@@ -224,7 +154,12 @@ final class PointerController {
                     x: position.x,
                     y: position.y
                 )
+                isDragging = false
             }
+            updateTouchSessionForPhysicalButton(
+                pressed: mask & 0x80 != 0,
+                timestamp: timestamp
+            )
         }
         if changed & 0x20 != 0 {
             postMouse(mask & 0x20 != 0 ? .rightMouseDown : .rightMouseUp, button: .right)
@@ -240,7 +175,11 @@ final class PointerController {
     private func move(dx: Double, dy: Double) {
         guard isTrusted else { return }
         let current = currentPointerLocation()
-        let target = CGPoint(x: current.x + dx, y: current.y + dy)
+        let proposed = CGPoint(x: current.x + dx, y: current.y + dy)
+        let target = DisplayCoordinateResolver.clamp(
+            proposed,
+            to: NSScreen.screens.map(\.frame)
+        )
         let motion = SiriRemotePointerMotion(buttonMask: lastButtonMask)
         let eventType: CGEventType
         let button: CGMouseButton
@@ -257,6 +196,74 @@ final class PointerController {
         }
         CGEvent(mouseEventSource: nil, mouseType: eventType, mouseCursorPosition: target, mouseButton: button)?
             .post(tap: .cghidEventTap)
+    }
+
+    private func updateTouchSessionForPhysicalButton(
+        pressed: Bool,
+        timestamp: TimeInterval
+    ) {
+        guard let sample = latestMultitouch, sample.isContact else { return }
+        let synchronized = SiriRemoteMultitouchSample(
+            timestamp: timestamp,
+            x: sample.x,
+            y: sample.y,
+            velocityX: 0,
+            velocityY: 0,
+            pressure: sample.pressure,
+            majorAxis: sample.majorAxis,
+            minorAxis: sample.minorAxis,
+            density: sample.density,
+            state: sample.state,
+            touchCount: sample.touchCount
+        )
+        handle(touchSession.update(
+            sample: synchronized,
+            physicalPressed: pressed,
+            profile: profile
+        ))
+    }
+
+    private func handle(_ actions: [SiriRemoteTouchSessionAction]) {
+        for action in actions {
+            switch action {
+            case let .pointer(delta):
+                move(dx: delta.x, dy: -delta.y)
+            case .dragBegan:
+                isDragging = true
+            case let .drag(delta):
+                move(dx: delta.x, dy: -delta.y)
+            case let .scroll(delta, phase):
+                let eventPhase: NSEvent.Phase
+                switch phase {
+                case .began: eventPhase = .began
+                case .changed: eventPhase = .changed
+                case .ended: eventPhase = .ended
+                }
+                scroll(delta, phase: eventPhase, allowZero: phase == .ended)
+                scrollGestureActive = phase != .ended
+            case .tap:
+                postTapClick()
+            case let .ended(momentum):
+                if let momentum { startScrollMomentum(momentum) }
+            }
+        }
+    }
+
+    private func postTapClick() {
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        let position = currentPointerLocation()
+        let clickState = clickSequence.press(
+            timestamp: timestamp,
+            x: position.x,
+            y: position.y
+        )
+        postMouse(.leftMouseDown, button: .left, clickState: clickState)
+        postMouse(.leftMouseUp, button: .left, clickState: clickState)
+        _ = clickSequence.release(
+            timestamp: timestamp,
+            x: position.x,
+            y: position.y
+        )
     }
 
     private func postMouse(_ type: CGEventType, button: CGMouseButton, clickState: Int = 1) {
@@ -276,18 +283,6 @@ final class PointerController {
         CGEvent(source: nil)?.location ?? .zero
     }
 
-
-    private func finishScrollGesture(timestamp: TimeInterval) {
-        let momentum = scrollGestureActive ? scrollFilter.end(timestamp: timestamp) : nil
-        if scrollGestureActive {
-            scroll(.zero, phase: .ended, allowZero: true)
-            scrollGestureActive = false
-        }
-        scrollFilter.reset()
-        if let momentum {
-            startScrollMomentum(momentum)
-        }
-    }
 
     private func startScrollMomentum(_ initialMomentum: SiriRemoteScrollMomentum) {
         cancelScrollMomentum()

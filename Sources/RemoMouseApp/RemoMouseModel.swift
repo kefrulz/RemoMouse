@@ -15,7 +15,15 @@ final class RemoMouseModel {
     private(set) var connection = ConnectionState.looking
     var isEnabled = true
     private(set) var mode = RemoMouseInputMode.pointer
-    var speed = 7.0 { didSet { pointer.speed = speed } }
+    private(set) var ergonomicProfile = SiriRemoteErgonomicProfile.balanced
+    var speed = 7.0 {
+        didSet {
+            guard speed != ergonomicProfile.pointerSpeed else { return }
+            ergonomicProfile.pointerSpeed = speed
+            ergonomicProfile = ergonomicProfile.validated()
+            pointer.apply(profile: ergonomicProfile)
+        }
+    }
     private(set) var lastInput = "Waiting for input"
     private(set) var isCapturingMotion = false
     private(set) var motionCaptureElapsed = 0
@@ -49,6 +57,7 @@ final class RemoMouseModel {
     var hasAccessibility: Bool { pointer.isTrusted }
 
     init() {
+        pointer.apply(profile: ergonomicProfile)
         monitor = SiriRemoteHIDMonitor { [weak self] event in
             Task { @MainActor in self?.handle(event) }
         }
@@ -102,6 +111,12 @@ final class RemoMouseModel {
     }
 
     func requestAccessibility() { pointer.requestAccessibility() }
+
+    func applyErgonomicProfile(_ profile: SiriRemoteErgonomicProfile) {
+        ergonomicProfile = profile.validated()
+        speed = ergonomicProfile.pointerSpeed
+        pointer.apply(profile: ergonomicProfile)
+    }
 
     func quit() {
         cancelMotionCapture()
