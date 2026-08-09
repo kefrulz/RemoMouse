@@ -51,6 +51,8 @@ public final class SiriRemoteHIDMonitor: @unchecked Sendable {
         let matching: [String: Any] = [
             kIOHIDVendorIDKey: 76,
             kIOHIDProductIDKey: 621,
+            kIOHIDPrimaryUsagePageKey: 12,
+            kIOHIDPrimaryUsageKey: 1,
         ]
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerSetDeviceMatching(manager, matching as CFDictionary)
@@ -58,7 +60,7 @@ public final class SiriRemoteHIDMonitor: @unchecked Sendable {
         IOHIDManagerRegisterDeviceRemovalCallback(manager, Self.deviceRemoved, context)
         IOHIDManagerRegisterInputValueCallback(manager, Self.inputValue, context)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-        IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeSeizeDevice))
     }
 
     public func stop() {

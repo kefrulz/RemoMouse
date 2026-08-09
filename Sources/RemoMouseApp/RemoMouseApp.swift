@@ -32,6 +32,8 @@ struct RemoMouseApp: App {
                         .frame(width: 140)
                 }
 
+                LabeledContent("Mode", value: model.mode.rawValue)
+
                 Text(model.lastInput)
                     .font(.caption)
                     .foregroundStyle(.secondary)

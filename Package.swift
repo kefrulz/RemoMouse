@@ -19,12 +19,16 @@ let package = Package(
         ),
         .target(
             name: "RemoMouseHardware",
-            dependencies: ["RemoMouseDomain"],
+            dependencies: ["RemoMouseDomain", "CMultitouchBridge"],
             linkerSettings: [
                 .linkedFramework("CoreHID"),
                 .linkedFramework("GameController"),
                 .linkedFramework("IOKit"),
             ]
+        ),
+        .target(
+            name: "CMultitouchBridge",
+            linkerSettings: [.linkedFramework("IOKit")]
         ),
         .target(
             name: "RemoMouseCapture",
