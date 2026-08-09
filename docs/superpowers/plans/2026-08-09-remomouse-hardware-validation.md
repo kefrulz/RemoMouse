@@ -287,11 +287,11 @@ public enum RemoteEvent: Codable, Equatable, Sendable {
 ```swift
 @Test func redactorRemovesSensitiveValues() {
     let redactor = SensitiveValueRedactor(sensitiveValues: [
-        "C08C47NMJ90M", "14:9D:99:23:B1:76", "/Users/example"
+        "REMOTE-SERIAL-EXAMPLE", "REMOTE-ADDRESS-EXAMPLE", "/Users/example"
     ])
-    let output = redactor.redact("C08C47NMJ90M at 14:9D:99:23:B1:76 in /Users/example")
-    #expect(!output.contains("C08C47NMJ90M"))
-    #expect(!output.contains("14:9D:99:23:B1:76"))
+    let output = redactor.redact("REMOTE-SERIAL-EXAMPLE at REMOTE-ADDRESS-EXAMPLE in /Users/example")
+    #expect(!output.contains("REMOTE-SERIAL-EXAMPLE"))
+    #expect(!output.contains("REMOTE-ADDRESS-EXAMPLE"))
     #expect(!output.contains("/Users/example"))
     #expect(output.contains("<redacted:"))
 }
@@ -623,7 +623,7 @@ Run: `open .build/RemoMouseProbe.app`
 Complete the eight-step capture script with the paired black remote. Save the `.remocapture` file only under Application Support. Copy only the generated sanitized Markdown to `docs/hardware/first-generation-siri-remote.md`. Run:
 
 ```bash
-rg -n 'C08C47NMJ90M|14:9D:99:23:B1:76|/Users/kefrulz' docs/hardware
+rg -n 'REMOTE-SERIAL-EXAMPLE|REMOTE-ADDRESS-EXAMPLE|/Users/example' docs/hardware
 ```
 
 Expected: no matches.

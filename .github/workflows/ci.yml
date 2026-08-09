@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: CI
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Show Swift version
+        run: swift --version
+      - name: Run tests
+        run: swift test --parallel
+      - name: Package RemoMouse
+        run: Scripts/package-app.sh release
+      - name: Verify RemoMouse signature
+        run: codesign --verify --deep --strict .build/RemoMouse.app
+      - name: Package hardware probe
+        run: Scripts/package-probe-app.sh debug
+      - name: Verify generated-file cleanliness
+        run: git diff --exit-code

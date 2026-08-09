@@ -1,1 +1,12 @@
 .worktrees/
+.build/
+DerivedData/
+*.xcuserstate
+.DS_Store
+Captures/
+*.remocapture
+*.p12
+*.cer
+*.provisionprofile
+*.mobileprovision
+diagnostics-*.zip

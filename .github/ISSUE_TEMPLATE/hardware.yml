@@ -1,0 +1,35 @@
+name: Hardware compatibility report
+description: Report what macOS exposes for a Siri Remote.
+title: "Hardware: "
+labels: []
+body:
+  - type: dropdown
+    id: remote
+    attributes:
+      label: Siri Remote model
+      options:
+        - First generation A1513/A1962
+        - Second generation A2540
+        - Third generation A2854
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and build
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Generated capability summary
+      description: Paste only the sanitized Markdown produced by RemoMouse Probe.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: The report contains no serial number, Bluetooth address, username, or home path.
+          required: true
