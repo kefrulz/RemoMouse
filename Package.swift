@@ -26,7 +26,8 @@ let package = Package(
         ),
         .target(
             name: "RemoMouseCapture",
-            dependencies: ["RemoMouseDomain"]
+            dependencies: ["RemoMouseDomain", "RemoMouseHardware"],
+            linkerSettings: [.linkedFramework("CryptoKit")]
         ),
         .executableTarget(
             name: "RemoMouseProbe",
@@ -47,6 +48,10 @@ let package = Package(
         .testTarget(
             name: "RemoMouseHardwareTests",
             dependencies: ["RemoMouseHardware"]
+        ),
+        .testTarget(
+            name: "RemoMouseCaptureTests",
+            dependencies: ["RemoMouseCapture"]
         ),
     ]
 )
