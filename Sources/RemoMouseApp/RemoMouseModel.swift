@@ -32,6 +32,7 @@ final class RemoMouseModel {
     private(set) var hasAirPointer = false
 
     private let pointer = PointerController()
+    private let settingsStore: RemoMouseSettingsStore
     private var monitor: SiriRemoteHIDMonitor?
     private var multitouchMonitor: SiriRemoteMultitouchMonitor?
     private var isTouchStarted = false
@@ -57,6 +58,9 @@ final class RemoMouseModel {
     var hasAccessibility: Bool { pointer.isTrusted }
 
     init() {
+        settingsStore = RemoMouseSettingsStore()
+        ergonomicProfile = settingsStore.profile
+        speed = ergonomicProfile.pointerSpeed
         pointer.apply(profile: ergonomicProfile)
         monitor = SiriRemoteHIDMonitor { [weak self] event in
             Task { @MainActor in self?.handle(event) }
@@ -116,6 +120,11 @@ final class RemoMouseModel {
         ergonomicProfile = profile.validated()
         speed = ergonomicProfile.pointerSpeed
         pointer.apply(profile: ergonomicProfile)
+        _ = settingsStore.save(ergonomicProfile)
+    }
+
+    func resetErgonomicProfile() {
+        applyErgonomicProfile(.balanced)
     }
 
     func quit() {
