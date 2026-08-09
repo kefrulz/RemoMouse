@@ -44,5 +44,9 @@ let package = Package(
             name: "RemoMouseDomainTests",
             dependencies: ["RemoMouseDomain"]
         ),
+        .testTarget(
+            name: "RemoMouseHardwareTests",
+            dependencies: ["RemoMouseHardware"]
+        ),
     ]
 )
