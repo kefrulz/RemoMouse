@@ -49,6 +49,11 @@ final class PointerController {
     }
 
     func handle(_ element: SiriRemoteElementValue) {
+        if let pressed = element.primaryButtonPressed {
+            let mask = pressed ? lastButtonMask | 0x80 : lastButtonMask & ~0x80
+            updateButtons(mask)
+            return
+        }
         guard element.logicalMaximum > element.logicalMinimum else { return }
         if element.usagePage == 0x01, element.usage == 0x30 {
             let x = normalized(element)

@@ -7,6 +7,14 @@ public struct SiriRemoteElementValue: Sendable {
     public let value: Int
     public let logicalMinimum: Int
     public let logicalMaximum: Int
+
+    /// macOS may expose the remote's touch-surface compression either in the
+    /// vendor report or as a standard HID Button 1 value, depending on the
+    /// host and Bluetooth stack.
+    public var primaryButtonPressed: Bool? {
+        guard usagePage == 0x09, usage == 0x01 else { return nil }
+        return value != 0
+    }
 }
 
 public enum SiriRemoteHIDEvent: Sendable {
