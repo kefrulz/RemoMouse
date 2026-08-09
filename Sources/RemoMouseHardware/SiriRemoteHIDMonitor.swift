@@ -17,6 +17,8 @@ public enum SiriRemoteHIDEvent: Sendable {
 }
 
 public final class SiriRemoteHIDMonitor: @unchecked Sendable {
+    static let managerOpenOptions = IOOptionBits(kIOHIDOptionsTypeNone)
+
     public typealias Handler = @Sendable (SiriRemoteHIDEvent) -> Void
 
     private final class ReportBuffer {
@@ -60,7 +62,10 @@ public final class SiriRemoteHIDMonitor: @unchecked Sendable {
         IOHIDManagerRegisterDeviceRemovalCallback(manager, Self.deviceRemoved, context)
         IOHIDManagerRegisterInputValueCallback(manager, Self.inputValue, context)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-        IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeSeizeDevice))
+        // Do not seize the consumer-control interface. GameController needs to
+        // coalesce it with the remote's sensor interface before it can publish
+        // GCMotion. Seizing here made touch/buttons work while starving motion.
+        IOHIDManagerOpen(manager, Self.managerOpenOptions)
     }
 
     public func stop() {
