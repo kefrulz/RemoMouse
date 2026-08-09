@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import RemoMouseDomain
 import RemoMouseHardware
 
 @MainActor
@@ -20,6 +21,7 @@ final class RemoMouseModel {
     private(set) var motionCaptureElapsed = 0
     private(set) var motionCaptureReportCount = 0
     private(set) var motionCaptureStatus = ""
+    private(set) var hasAirPointer = false
 
     private let pointer = PointerController()
     private var monitor: SiriRemoteHIDMonitor?
@@ -30,6 +32,8 @@ final class RemoMouseModel {
     private var lastRemoteInteractionAt = 0.0
     private var touchRecoveryTask: Task<Void, Never>?
     private var buttonInterpreter = SiriRemoteButtonInterpreter()
+    private let gameController = GameControllerTransport()
+    private var gameControllerTask: Task<Void, Never>?
     private var motionMonitor: SiriRemoteMotionMonitor?
     private var motionEventTask: Task<Void, Never>?
     private var motionTimerTask: Task<Void, Never>?
@@ -49,6 +53,18 @@ final class RemoMouseModel {
             Task { @MainActor in self?.handle(event) }
         }
         monitor?.start()
+        gameControllerTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                for try await event in await gameController.events() {
+                    guard !Task.isCancelled else { return }
+                    self.handle(event)
+                }
+            } catch {
+                self.hasAirPointer = false
+                if self.mode == .airPointer { self.mode = .pointer }
+            }
+        }
         multitouchMonitor = SiriRemoteMultitouchMonitor { [weak self] sample in
             Task { @MainActor in self?.handle(sample) }
         }
@@ -89,6 +105,8 @@ final class RemoMouseModel {
 
     func quit() {
         cancelMotionCapture()
+        gameControllerTask?.cancel()
+        Task { await gameController.stop() }
         pointer.releaseAll()
         monitor?.stop()
         focusedTextObserver?.stop()
@@ -189,6 +207,26 @@ final class RemoMouseModel {
         if isEnabled { pointer.handle(sample, mode: mode) }
     }
 
+    private func handle(_ event: RemoteEvent) {
+        switch event {
+        case let .motion(sample):
+            hasAirPointer = true
+            if isEnabled, mode == .airPointer {
+                pointer.handle(sample)
+                lastInput = "Air Pointer active"
+            }
+        case .disconnected:
+            hasAirPointer = false
+            if mode == .airPointer {
+                mode = .pointer
+                pointer.releaseAll()
+                lastInput = "Motion disconnected — Trackpad mode"
+            }
+        default:
+            break
+        }
+    }
+
     private func refreshTouchAfterIdleIfNeeded() {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastTouchFrameAt >= 2, now - lastTouchRestartAt >= 1 else {
@@ -285,9 +323,15 @@ final class RemoMouseModel {
         for command in commands {
             switch command {
             case .toggleMode:
-                mode = mode == .pointer ? .scroll : .pointer
+                if mode == .pointer {
+                    mode = hasAirPointer ? .airPointer : .scroll
+                } else {
+                    mode = .pointer
+                }
                 pointer.releaseAll()
-                lastInput = "\(mode.rawValue) mode"
+                lastInput = mode == .airPointer
+                    ? "Hold still briefly to calibrate Air Pointer"
+                    : "\(mode.rawValue) mode"
             case .toggleEnabled:
                 toggle()
                 lastInput = isEnabled ? "RemoMouse enabled" : "RemoMouse paused"

@@ -1,10 +1,12 @@
 import AppKit
 import ApplicationServices
+import RemoMouseDomain
 import RemoMouseHardware
 
 enum RemoMouseInputMode: String {
     case pointer = "Pointer"
     case scroll = "Scroll"
+    case airPointer = "Air Pointer"
 }
 
 @MainActor
@@ -28,6 +30,7 @@ final class PointerController {
     private var smoothedPointerX = 0.0
     private var smoothedPointerY = 0.0
     private var lastPointerTimestamp: TimeInterval?
+    private var airPointerFilter = SiriRemoteAirPointerFilter()
 
     var isTrusted: Bool { AXIsProcessTrusted() }
 
@@ -95,7 +98,7 @@ final class PointerController {
             return
         }
 
-        if sample.touchCount > 1 || mode == .scroll || touchIntent == .verticalScroll {
+        if sample.touchCount > 1 || mode == .scroll || mode == .airPointer || touchIntent == .verticalScroll {
             let pixels = scrollFilter.update(
                 dx: dx,
                 dy: dy,
@@ -135,6 +138,11 @@ final class PointerController {
         lastMultitouch = sample
     }
 
+    func handle(_ sample: MotionSample) {
+        guard let delta = airPointerFilter.update(sample) else { return }
+        move(dx: delta.x * speed / 7, dy: delta.y * speed / 7)
+    }
+
     func showMissionControl() {
         let url = URL(fileURLWithPath: "/System/Applications/Mission Control.app")
         NSWorkspace.shared.openApplication(
@@ -161,6 +169,7 @@ final class PointerController {
         smoothedPointerX = 0
         smoothedPointerY = 0
         lastPointerTimestamp = nil
+        airPointerFilter.reset()
         scrollFilter.reset()
         touchIntentFilter.reset()
         clickGuard.setPressed(false, timestamp: ProcessInfo.processInfo.systemUptime)

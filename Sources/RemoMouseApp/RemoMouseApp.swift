@@ -34,6 +34,13 @@ struct RemoMouseApp: App {
 
                 LabeledContent("Mode", value: model.mode.rawValue)
 
+                Label(
+                    model.hasAirPointer ? "Air Pointer ready" : "Move remote to detect motion",
+                    systemImage: model.hasAirPointer ? "gyroscope" : "gyroscope"
+                )
+                .font(.caption)
+                .foregroundStyle(model.hasAirPointer ? .primary : .secondary)
+
                 Text(model.lastInput)
                     .font(.caption)
                     .foregroundStyle(.secondary)

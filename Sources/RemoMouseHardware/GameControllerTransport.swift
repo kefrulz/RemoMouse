@@ -24,6 +24,7 @@ public final class GameControllerTransport: RemoteTransport {
         let pair = AsyncThrowingStream<RemoteEvent, any Error>.makeStream()
         continuation?.finish()
         continuation = pair.continuation
+        GCController.shouldMonitorBackgroundEvents = true
         installObserversIfNeeded()
         GCController.controllers().forEach(consider)
         GCController.startWirelessControllerDiscovery {}
@@ -99,6 +100,9 @@ public final class GameControllerTransport: RemoteTransport {
             let sample = Self.sample(controller: candidate, microGamepad: gamepad)
             Task { @MainActor [weak self] in self?.consume(sample) }
         }
+        if candidate.motion?.sensorsRequireManualActivation == true {
+            candidate.motion?.sensorsActive = true
+        }
         candidate.motion?.valueChangedHandler = { [weak self] motion in
             let sample = Self.sample(
                 controller: candidate,
@@ -148,6 +152,9 @@ public final class GameControllerTransport: RemoteTransport {
     private func clearHandlers() {
         controller?.microGamepad?.valueChangedHandler = nil
         controller?.motion?.valueChangedHandler = nil
+        if controller?.motion?.sensorsRequireManualActivation == true {
+            controller?.motion?.sensorsActive = false
+        }
     }
 
     private static func sample(
