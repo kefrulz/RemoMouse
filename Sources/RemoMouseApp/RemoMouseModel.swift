@@ -118,6 +118,7 @@ final class RemoMouseModel {
             startTouchIfNeeded()
         case .disconnected:
             connection = .sleeping
+            isTouchStarted = false
             pointer.releaseAll()
         case let .frame(frame):
             connection = .connected

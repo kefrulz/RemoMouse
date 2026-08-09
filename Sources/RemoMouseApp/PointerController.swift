@@ -17,6 +17,11 @@ final class PointerController {
     private var lastButtonMask: UInt8 = 0
     private var scrollFilter = SiriRemoteScrollFilter()
     private var clickGuard = SiriRemoteClickGuard()
+    private var clickSequence = SiriRemoteClickSequence(
+        interval: NSEvent.doubleClickInterval,
+        maximumDistance: 4
+    )
+    private var leftClickState = 1
     private var touchIntentFilter = SiriRemoteTouchIntentFilter()
     private var scrollGestureActive = false
     private var scrollMomentumTask: Task<Void, Never>?
@@ -95,7 +100,7 @@ final class PointerController {
                 )
                 scrollGestureActive = true
             }
-        } else {
+        } else if touchIntent == .pointer {
             let distance = hypot(dx, dy)
             let acceleration = 1 + min(distance * 14, 2.5)
             move(dx: dx * speed * 120 * acceleration,
@@ -105,9 +110,11 @@ final class PointerController {
     }
 
     func showMissionControl() {
-        guard isTrusted else { return }
-        CGEvent(keyboardEventSource: nil, virtualKey: 160, keyDown: true)?.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: nil, virtualKey: 160, keyDown: false)?.post(tap: .cghidEventTap)
+        let url = URL(fileURLWithPath: "/System/Applications/Mission Control.app")
+        NSWorkspace.shared.openApplication(
+            at: url,
+            configuration: NSWorkspace.OpenConfiguration()
+        )
     }
 
     func releaseAll() {
@@ -116,7 +123,9 @@ final class PointerController {
             scroll(.zero, phase: .ended, allowZero: true)
             scrollGestureActive = false
         }
-        if lastButtonMask & 0x80 != 0 { postMouse(.leftMouseUp, button: .left) }
+        if lastButtonMask & 0x80 != 0 {
+            postMouse(.leftMouseUp, button: .left, clickState: leftClickState)
+        }
         if lastButtonMask & 0x20 != 0 { postMouse(.rightMouseUp, button: .right) }
         lastButtonMask = 0
         lastTouch = nil
@@ -126,6 +135,8 @@ final class PointerController {
         scrollFilter.reset()
         touchIntentFilter.reset()
         clickGuard.setPressed(false, timestamp: ProcessInfo.processInfo.systemUptime)
+        clickSequence.reset()
+        leftClickState = 1
     }
 
     private func handleTouch(_ touch: SiriRemoteTouch) {
@@ -151,11 +162,31 @@ final class PointerController {
         let changed = mask ^ lastButtonMask
         if changed & 0x80 != 0 {
             cancelScrollMomentum()
+            let timestamp = ProcessInfo.processInfo.systemUptime
+            let position = currentPointerLocation()
+            if mask & 0x80 != 0 {
+                leftClickState = clickSequence.press(
+                    timestamp: timestamp,
+                    x: position.x,
+                    y: position.y
+                )
+            }
             clickGuard.setPressed(
                 mask & 0x80 != 0,
-                timestamp: ProcessInfo.processInfo.systemUptime
+                timestamp: timestamp
             )
-            postMouse(mask & 0x80 != 0 ? .leftMouseDown : .leftMouseUp, button: .left)
+            postMouse(
+                mask & 0x80 != 0 ? .leftMouseDown : .leftMouseUp,
+                button: .left,
+                clickState: leftClickState
+            )
+            if mask & 0x80 == 0 {
+                _ = clickSequence.release(
+                    timestamp: timestamp,
+                    x: position.x,
+                    y: position.y
+                )
+            }
         }
         if changed & 0x20 != 0 {
             postMouse(mask & 0x20 != 0 ? .rightMouseDown : .rightMouseUp, button: .right)
@@ -170,21 +201,41 @@ final class PointerController {
 
     private func move(dx: Double, dy: Double) {
         guard isTrusted else { return }
-        let current = NSEvent.mouseLocation
-        let screenHeight = NSScreen.screens.first?.frame.height ?? 0
-        let quartzCurrent = CGPoint(x: current.x, y: screenHeight - current.y)
-        let target = CGPoint(x: quartzCurrent.x + dx, y: quartzCurrent.y + dy)
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: target, mouseButton: .left)?
+        let current = currentPointerLocation()
+        let target = CGPoint(x: current.x + dx, y: current.y + dy)
+        let motion = SiriRemotePointerMotion(buttonMask: lastButtonMask)
+        let eventType: CGEventType
+        let button: CGMouseButton
+        switch motion {
+        case .moved:
+            eventType = .mouseMoved
+            button = .left
+        case .leftDragged:
+            eventType = .leftMouseDragged
+            button = .left
+        case .rightDragged:
+            eventType = .rightMouseDragged
+            button = .right
+        }
+        CGEvent(mouseEventSource: nil, mouseType: eventType, mouseCursorPosition: target, mouseButton: button)?
             .post(tap: .cghidEventTap)
     }
 
-    private func postMouse(_ type: CGEventType, button: CGMouseButton) {
+    private func postMouse(_ type: CGEventType, button: CGMouseButton, clickState: Int = 1) {
         guard isTrusted else { return }
-        let current = NSEvent.mouseLocation
-        let screenHeight = NSScreen.screens.first?.frame.height ?? 0
-        let position = CGPoint(x: current.x, y: screenHeight - current.y)
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: position, mouseButton: button)?
-            .post(tap: .cghidEventTap)
+        let position = currentPointerLocation()
+        guard let event = CGEvent(
+            mouseEventSource: nil,
+            mouseType: type,
+            mouseCursorPosition: position,
+            mouseButton: button
+        ) else { return }
+        event.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        event.post(tap: .cghidEventTap)
+    }
+
+    private func currentPointerLocation() -> CGPoint {
+        CGEvent(source: nil)?.location ?? .zero
     }
 
 
@@ -205,6 +256,7 @@ final class PointerController {
         scrollMomentumTask = Task { @MainActor [weak self] in
             var momentum = initialMomentum
             var phase = NSEvent.Phase.began
+            var lastTick = ProcessInfo.processInfo.systemUptime
 
             while !Task.isCancelled {
                 do {
@@ -212,7 +264,10 @@ final class PointerController {
                 } catch {
                     return
                 }
-                guard let delta = momentum.step(elapsed: 0.008) else {
+                let now = ProcessInfo.processInfo.systemUptime
+                let elapsed = max(now - lastTick, 0)
+                lastTick = now
+                guard let delta = momentum.step(elapsed: elapsed) else {
                     self?.scroll(.zero, momentumPhase: .ended, allowZero: true)
                     self?.scrollMomentumTask = nil
                     return

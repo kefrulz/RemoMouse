@@ -1,4 +1,7 @@
+import Foundation
+
 public enum SiriRemoteTouchIntent: Equatable, Sendable {
+    case pending
     case pointer
     case verticalScroll
     case ended
@@ -26,7 +29,7 @@ public struct SiriRemoteTouchIntentFilter: Sendable {
         guard let origin else {
             self.origin = (x, y)
             isEdgeEligible = x >= 1 - edgeWidth
-            return .pointer
+            return isEdgeEligible ? .pending : .pointer
         }
 
         switch lock {
@@ -35,7 +38,10 @@ public struct SiriRemoteTouchIntentFilter: Sendable {
         case .undecided: break
         }
 
-        guard isEdgeEligible else { return .pointer }
+        guard isEdgeEligible else {
+            lock = .pointer
+            return .pointer
+        }
         let dx = x - origin.x
         let dy = y - origin.y
         if abs(dy) >= activationDistance, abs(dy) >= abs(dx) * 1.5 {
@@ -44,8 +50,13 @@ public struct SiriRemoteTouchIntentFilter: Sendable {
         }
         if abs(dx) >= activationDistance, abs(dx) > abs(dy) * 1.5 {
             lock = .pointer
+            return .pointer
         }
-        return .pointer
+        if hypot(dx, dy) >= activationDistance * 2 {
+            lock = .pointer
+            return .pointer
+        }
+        return .pending
     }
 
     public mutating func reset() {

@@ -35,7 +35,6 @@ typedef int32_t (*StartFunction)(MTDeviceRef, int32_t);
 static RMTouchCallback outputCallback = NULL;
 static void *outputContext = NULL;
 static CFMutableArrayRef retainedDevices = NULL;
-static bool remoteStarted = false;
 
 static bool numberPropertyEquals(io_service_t service, CFStringRef key, int expected) {
     CFTypeRef property = IORegistryEntrySearchCFProperty(
@@ -69,7 +68,6 @@ static void receiveFrame(MTDeviceRef device, RMTouch *touches, size_t count,
 bool RMStartRemoteTouch(RMTouchCallback callback, void *context) {
     outputCallback = callback;
     outputContext = context;
-    if (remoteStarted) return true;
 
     void *framework = dlopen(
         "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport",
@@ -85,8 +83,11 @@ bool RMStartRemoteTouch(RMTouchCallback callback, void *context) {
 
     CFArrayRef devices = createList();
     if (!devices) return false;
-    if (retainedDevices) CFRelease(retainedDevices);
-    retainedDevices = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
+    CFMutableArrayRef startedDevices = CFArrayCreateMutable(
+        kCFAllocatorDefault,
+        0,
+        &kCFTypeArrayCallBacks
+    );
 
     bool started = false;
     CFIndex count = CFArrayGetCount(devices);
@@ -98,12 +99,19 @@ bool RMStartRemoteTouch(RMTouchCallback callback, void *context) {
         bool productMatches = numberPropertyEquals(service, CFSTR("ProductID"), 621);
         if (!vendorMatches || !productMatches) continue;
 
-        CFArrayAppendValue(retainedDevices, device);
         registerFrame(device, receiveFrame, context);
         int32_t status = startDevice(device, 0);
-        if (status == 0) started = true;
+        if (status == 0) {
+            CFArrayAppendValue(startedDevices, device);
+            started = true;
+        }
     }
     CFRelease(devices);
-    remoteStarted = started;
+    if (started) {
+        if (retainedDevices) CFRelease(retainedDevices);
+        retainedDevices = startedDevices;
+    } else {
+        CFRelease(startedDevices);
+    }
     return started;
 }

@@ -108,14 +108,49 @@ import Testing
 
 @Test func rightEdgeVerticalGestureLocksToScrollForContactLifetime() {
     var filter = SiriRemoteTouchIntentFilter(edgeWidth: 0.18, activationDistance: 0.024)
-    #expect(filter.update(x: 0.90, y: 0.20, isContact: true) == .pointer)
+    #expect(filter.update(x: 0.90, y: 0.20, isContact: true) == .pending)
+    #expect(filter.update(x: 0.90, y: 0.21, isContact: true) == .pending)
     #expect(filter.update(x: 0.91, y: 0.25, isContact: true) == .verticalScroll)
     #expect(filter.update(x: 0.70, y: 0.30, isContact: true) == .verticalScroll)
     #expect(filter.update(x: 0.70, y: 0.30, isContact: false) == .ended)
+}
+
+@Test func rightEdgeHorizontalGestureLocksToPointer() {
+    var filter = SiriRemoteTouchIntentFilter(edgeWidth: 0.18, activationDistance: 0.024)
+    #expect(filter.update(x: 0.90, y: 0.20, isContact: true) == .pending)
+    #expect(filter.update(x: 0.94, y: 0.20, isContact: true) == .pointer)
+    #expect(filter.update(x: 0.95, y: 0.25, isContact: true) == .pointer)
 }
 
 @Test func centerGestureNeverBecomesEdgeScroll() {
     var filter = SiriRemoteTouchIntentFilter(edgeWidth: 0.18, activationDistance: 0.024)
     _ = filter.update(x: 0.50, y: 0.20, isContact: true)
     #expect(filter.update(x: 0.50, y: 0.40, isContact: true) == .pointer)
+}
+
+
+@Test func clickSequenceUsesSystemStyleCountsWithinTimeAndDistance() {
+    var sequence = SiriRemoteClickSequence(interval: 0.5, maximumDistance: 4)
+
+    #expect(sequence.press(timestamp: 10, x: 100, y: 100) == 1)
+    #expect(sequence.release(timestamp: 10.05, x: 100, y: 100) == 1)
+    #expect(sequence.press(timestamp: 10.30, x: 102, y: 101) == 2)
+    #expect(sequence.release(timestamp: 10.35, x: 102, y: 101) == 2)
+    #expect(sequence.press(timestamp: 10.60, x: 102, y: 101) == 3)
+}
+
+@Test func clickSequenceResetsAfterDelayOrPointerTravel() {
+    var sequence = SiriRemoteClickSequence(interval: 0.5, maximumDistance: 4)
+
+    _ = sequence.press(timestamp: 10, x: 100, y: 100)
+    _ = sequence.release(timestamp: 10.05, x: 100, y: 100)
+    #expect(sequence.press(timestamp: 10.60, x: 100, y: 100) == 1)
+    _ = sequence.release(timestamp: 10.65, x: 100, y: 100)
+    #expect(sequence.press(timestamp: 10.80, x: 110, y: 100) == 1)
+}
+
+@Test func pointerMotionReflectsHeldGeneratedButton() {
+    #expect(SiriRemotePointerMotion(buttonMask: 0) == .moved)
+    #expect(SiriRemotePointerMotion(buttonMask: 0x80) == .leftDragged)
+    #expect(SiriRemotePointerMotion(buttonMask: 0x20) == .rightDragged)
 }

@@ -30,7 +30,7 @@ jobs:
         run: |
           ditto -c -k --sequesterRsrc --keepParent .build/RemoMouse.app "RemoMouse-${GITHUB_REF_NAME}-macOS.zip"
           shasum -a 256 "RemoMouse-${GITHUB_REF_NAME}-macOS.zip" > "RemoMouse-${GITHUB_REF_NAME}-macOS.zip.sha256"
-      - name: Publish GitHub Release
+      - name: Create draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -39,4 +39,5 @@ jobs:
             "RemoMouse-${GITHUB_REF_NAME}-macOS.zip.sha256" \
             --title "RemoMouse $GITHUB_REF_NAME" \
             --generate-notes \
+            --draft \
             --prerelease

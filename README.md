@@ -1,10 +1,12 @@
 # RemoMouse
 
-RemoMouse turns a first-generation Siri Remote into a precise mouse and compact controller for macOS Tahoe. It is native, local-only, and open source.
+RemoMouse turns a first-generation Siri Remote into a precise pointer and system controller for macOS Tahoe. It is native, local-only, and open source.
 
 ## Status
 
 RemoMouse 0.1.0 is a public beta. It runs in the menu bar and supports touch pointer movement, click and drag, secondary click, continuous precision scrolling with momentum, pointer/scroll modes, speed control, Mission Control, and pause/resume.
+
+This beta intentionally ships the dependable core before customization. Per-app profiles, editable button mappings, launch at login, onboarding, a settings window, notarization, and Air Pointer are deferred and are not advertised as complete.
 
 ## Download
 
