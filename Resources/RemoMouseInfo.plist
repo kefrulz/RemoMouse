@@ -4,6 +4,7 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>RemoMouse</string>
+    <key>CFBundleIconFile</key><string>RemoMouse</string>
     <key>CFBundleIdentifier</key><string>com.kefrulz.RemoMouse</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>RemoMouse</string>
