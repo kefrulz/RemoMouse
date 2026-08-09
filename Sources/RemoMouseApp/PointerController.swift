@@ -18,6 +18,8 @@ final class PointerController {
     private var scrollFilter = SiriRemoteScrollFilter()
     private var clickGuard = SiriRemoteClickGuard()
     private var touchIntentFilter = SiriRemoteTouchIntentFilter()
+    private var scrollGestureActive = false
+    private var scrollMomentumTask: Task<Void, Never>?
 
     var isTrusted: Bool { AXIsProcessTrusted() }
 
@@ -49,9 +51,10 @@ final class PointerController {
     }
 
     func handle(_ sample: SiriRemoteMultitouchSample, mode: RemoMouseInputMode) {
+        let timestamp = ProcessInfo.processInfo.systemUptime
         guard sample.isContact else {
+            finishScrollGesture(timestamp: timestamp)
             lastMultitouch = nil
-            scrollFilter.reset()
             touchIntentFilter.reset()
             return
         }
@@ -61,6 +64,7 @@ final class PointerController {
             isContact: true
         )
         guard let prior = lastMultitouch else {
+            cancelScrollMomentum()
             lastMultitouch = sample
             return
         }
@@ -72,14 +76,25 @@ final class PointerController {
             return
         }
 
-        if clickGuard.suppressesMotion(timestamp: ProcessInfo.processInfo.systemUptime) {
+        if clickGuard.suppressesMotion(timestamp: timestamp) {
             lastMultitouch = sample
             return
         }
 
         if sample.touchCount > 1 || mode == .scroll || touchIntent == .verticalScroll {
-            let pixels = scrollFilter.update(dx: dx, dy: dy, scale: speed * 28)
-            scroll(pixels)
+            let pixels = scrollFilter.update(
+                dx: dx,
+                dy: dy,
+                scale: speed * 28,
+                timestamp: timestamp
+            )
+            if pixels != .zero {
+                scroll(
+                    pixels,
+                    phase: scrollGestureActive ? .changed : .began
+                )
+                scrollGestureActive = true
+            }
         } else {
             let distance = hypot(dx, dy)
             let acceleration = 1 + min(distance * 14, 2.5)
@@ -96,6 +111,11 @@ final class PointerController {
     }
 
     func releaseAll() {
+        cancelScrollMomentum()
+        if scrollGestureActive {
+            scroll(.zero, phase: .ended, allowZero: true)
+            scrollGestureActive = false
+        }
         if lastButtonMask & 0x80 != 0 { postMouse(.leftMouseUp, button: .left) }
         if lastButtonMask & 0x20 != 0 { postMouse(.rightMouseUp, button: .right) }
         lastButtonMask = 0
@@ -130,6 +150,7 @@ final class PointerController {
     private func updateButtons(_ mask: UInt8) {
         let changed = mask ^ lastButtonMask
         if changed & 0x80 != 0 {
+            cancelScrollMomentum()
             clickGuard.setPressed(
                 mask & 0x80 != 0,
                 timestamp: ProcessInfo.processInfo.systemUptime
@@ -167,18 +188,76 @@ final class PointerController {
     }
 
 
-    private func scroll(_ delta: SiriRemotePixelDelta) {
+    private func finishScrollGesture(timestamp: TimeInterval) {
+        let momentum = scrollGestureActive ? scrollFilter.end(timestamp: timestamp) : nil
+        if scrollGestureActive {
+            scroll(.zero, phase: .ended, allowZero: true)
+            scrollGestureActive = false
+        }
+        scrollFilter.reset()
+        if let momentum {
+            startScrollMomentum(momentum)
+        }
+    }
+
+    private func startScrollMomentum(_ initialMomentum: SiriRemoteScrollMomentum) {
+        cancelScrollMomentum()
+        scrollMomentumTask = Task { @MainActor [weak self] in
+            var momentum = initialMomentum
+            var phase = NSEvent.Phase.began
+
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .milliseconds(8))
+                } catch {
+                    return
+                }
+                guard let delta = momentum.step(elapsed: 0.008) else {
+                    self?.scroll(.zero, momentumPhase: .ended, allowZero: true)
+                    self?.scrollMomentumTask = nil
+                    return
+                }
+                guard delta != .zero else { continue }
+                self?.scroll(delta, momentumPhase: phase)
+                phase = .changed
+            }
+        }
+    }
+
+    private func cancelScrollMomentum() {
+        guard scrollMomentumTask != nil else { return }
+        scrollMomentumTask?.cancel()
+        scrollMomentumTask = nil
+        scroll(.zero, momentumPhase: .ended, allowZero: true)
+    }
+
+    private func scroll(
+        _ delta: SiriRemotePixelDelta,
+        phase: NSEvent.Phase = [],
+        momentumPhase: NSEvent.Phase = [],
+        allowZero: Bool = false
+    ) {
         guard isTrusted else { return }
         let vertical = -delta.y
         let horizontal = delta.x
-        guard vertical != 0 || horizontal != 0 else { return }
-        CGEvent(
+        guard allowZero || vertical != 0 || horizontal != 0 else { return }
+        guard let event = CGEvent(
             scrollWheelEvent2Source: nil,
             units: .pixel,
             wheelCount: 2,
             wheel1: vertical,
             wheel2: horizontal,
             wheel3: 0
-        )?.post(tap: .cghidEventTap)
+        ) else { return }
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setIntegerValueField(
+            .scrollWheelEventScrollPhase,
+            value: Int64(phase.rawValue)
+        )
+        event.setIntegerValueField(
+            .scrollWheelEventMomentumPhase,
+            value: Int64(momentumPhase.rawValue)
+        )
+        event.post(tap: .cghidEventTap)
     }
 }
