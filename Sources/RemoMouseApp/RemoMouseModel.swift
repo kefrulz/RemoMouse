@@ -30,6 +30,8 @@ final class RemoMouseModel {
     private(set) var motionCaptureReportCount = 0
     private(set) var motionCaptureStatus = ""
     private(set) var hasAirPointer = false
+    private(set) var touchPreviewSample: SiriRemoteMultitouchSample?
+    private(set) var isCalibrating = false
 
     private let pointer = PointerController()
     private let settingsStore: RemoMouseSettingsStore
@@ -125,6 +127,16 @@ final class RemoMouseModel {
 
     func resetErgonomicProfile() {
         applyErgonomicProfile(.balanced)
+    }
+
+    func beginCalibration() {
+        pointer.releaseAll()
+        isCalibrating = true
+    }
+
+    func endCalibration(applying profile: SiriRemoteErgonomicProfile? = nil) {
+        isCalibrating = false
+        if let profile { applyErgonomicProfile(profile) }
     }
 
     func quit() {
@@ -227,8 +239,9 @@ final class RemoMouseModel {
         touchRecoveryTask?.cancel()
         touchRecoveryTask = nil
         connection = .connected
+        touchPreviewSample = sample.isContact ? sample : nil
         lastInput = sample.touchCount > 1 ? "Two-finger touch" : "Touch surface active"
-        if isEnabled { pointer.handle(sample, mode: mode) }
+        if isEnabled, !isCalibrating { pointer.handle(sample, mode: mode) }
     }
 
     private func handle(_ event: RemoteEvent) {
