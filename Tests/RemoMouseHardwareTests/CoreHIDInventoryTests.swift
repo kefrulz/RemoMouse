@@ -4,6 +4,7 @@ import Testing
 
 @Test func candidateRequiresExternalAppleDevice() {
     #expect(HIDDeviceSummary(vendorID: 1452, productID: 1, isBuiltIn: false).isRemoteCandidate)
+    #expect(HIDDeviceSummary(vendorID: 76, productID: 621, isBuiltIn: false).isRemoteCandidate)
     #expect(!HIDDeviceSummary(vendorID: 1452, productID: 1, isBuiltIn: true).isRemoteCandidate)
     #expect(!HIDDeviceSummary(vendorID: 0, productID: 1, isBuiltIn: false).isRemoteCandidate)
 }

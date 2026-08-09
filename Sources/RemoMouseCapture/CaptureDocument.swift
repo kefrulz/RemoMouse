@@ -15,11 +15,32 @@ public struct ProbeMetadata: Codable, Equatable, Sendable {
     }
 
     public static var current: ProbeMetadata {
-        ProbeMetadata(
-            osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
-            osBuild: "Unknown",
+        fromOperatingSystemVersionString(
+            ProcessInfo.processInfo.operatingSystemVersionString,
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
                 ?? "Development"
+        )
+    }
+
+    public static func fromOperatingSystemVersionString(
+        _ value: String,
+        appVersion: String
+    ) -> ProbeMetadata {
+        let prefix = "Version "
+        let buildMarker = " (Build "
+        guard value.hasPrefix(prefix),
+              let markerRange = value.range(of: buildMarker),
+              value.hasSuffix(")")
+        else {
+            return ProbeMetadata(osVersion: value, osBuild: "Unknown", appVersion: appVersion)
+        }
+        let version = value[value.index(value.startIndex, offsetBy: prefix.count)..<markerRange.lowerBound]
+        let buildStart = markerRange.upperBound
+        let buildEnd = value.index(before: value.endIndex)
+        return ProbeMetadata(
+            osVersion: "macOS \(version)",
+            osBuild: String(value[buildStart..<buildEnd]),
+            appVersion: appVersion
         )
     }
 }

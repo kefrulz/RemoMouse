@@ -176,6 +176,12 @@ final class ProbeModel {
         }
 
         do {
+            if state.observed.isEmpty {
+                try await recorder.append(.warning(
+                    timestampNanoseconds: DispatchTime.now().uptimeNanoseconds,
+                    value: "No public GameController or CoreHID input route was observed"
+                ))
+            }
             let document = try await recorder.finish()
             let markdown = try ProbeReportRenderer.markdown(
                 for: document,

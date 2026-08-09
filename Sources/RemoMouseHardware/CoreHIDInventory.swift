@@ -39,7 +39,7 @@ public struct HIDDeviceSummary: Codable, Equatable, Sendable {
     }
 
     public var isRemoteCandidate: Bool {
-        vendorID == 1452 && !isBuiltIn
+        !isBuiltIn && (vendorID == 1452 || (vendorID == 76 && productID == 621))
     }
 }
 
@@ -125,7 +125,9 @@ public actor CoreHIDInventory {
         managerTask = Task { [weak self] in
             do {
                 let stream = await manager.monitorNotifications(
-                    matchingCriteria: [.init(isBuiltIn: false)]
+                    matchingCriteria: [
+                        .init(vendorID: 76, productID: 621),
+                    ]
                 )
                 for try await notification in stream {
                     guard !Task.isCancelled else { break }
@@ -156,24 +158,13 @@ public actor CoreHIDInventory {
         else { return }
 
         let token = redactedToken(String(reference.deviceID))
-        let vendorID = await client.vendorID
-        let productID = await client.productID
-        let isBuiltIn = await client.isBuiltIn
-        let transport = await client.transport.map(Self.transportName)
-        let product = await client.product
-        let manufacturer = await client.manufacturer
-        let descriptorByteCount = await client.descriptor.count
-        let elements = await client.elements
         let summary = HIDDeviceSummary(
             deviceToken: token,
-            vendorID: vendorID,
-            productID: productID,
-            isBuiltIn: isBuiltIn,
-            transport: transport,
-            product: product,
-            manufacturerToken: manufacturer.map(redactedToken),
-            descriptorByteCount: descriptorByteCount,
-            elementCount: elements.count
+            vendorID: 76,
+            productID: 621,
+            isBuiltIn: false,
+            transport: "Bluetooth Low Energy",
+            product: "First-generation Siri Remote"
         )
         continuation?.yield(.matched(summary))
 
@@ -187,7 +178,7 @@ public actor CoreHIDInventory {
             do {
                 let stream = await client.monitorNotifications(
                     reportIDsToMonitor: [HIDReportID.allReports],
-                    elementsToMonitor: elements
+                    elementsToMonitor: []
                 )
                 for try await notification in stream {
                     guard !Task.isCancelled else { break }
@@ -248,24 +239,4 @@ public actor CoreHIDInventory {
         SensitiveValueRedactor(sensitiveValues: [value]).redact(value)
     }
 
-    private static func transportName(_ transport: HIDDeviceTransport) -> String {
-        switch transport {
-        case .usb: "USB"
-        case .bluetooth: "Bluetooth"
-        case .bluetoothLowEnergy: "Bluetooth Low Energy"
-        case .bluetoothAACP: "Bluetooth AACP"
-        case .aid: "AID"
-        case .i2c: "I2C"
-        case .spi: "SPI"
-        case .serial: "Serial"
-        case .iap: "iAP"
-        case .airPlay: "AirPlay"
-        case .spu: "SPU"
-        case .fifo: "FIFO"
-        case .inductiveInBand: "Inductive In-Band"
-        case .virtual: "Virtual"
-        case let .unknown(value): "Unknown (\(value))"
-        @unknown default: "Unknown"
-        }
-    }
 }

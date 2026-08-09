@@ -4,6 +4,16 @@ import RemoMouseDomain
 import RemoMouseHardware
 import Testing
 
+@Test func metadataSeparatesMarketingVersionAndBuild() {
+    let metadata = ProbeMetadata.fromOperatingSystemVersionString(
+        "Version 26.5.1 (Build 25F80)",
+        appVersion: "1.0"
+    )
+
+    #expect(metadata.osVersion == "macOS 26.5.1")
+    #expect(metadata.osBuild == "25F80")
+}
+
 @Test func rendererProducesDeterministicCapabilityReport() throws {
     let document = CaptureDocument(
         fileURL: URL(filePath: "/tmp/test.remocapture"),
