@@ -25,12 +25,22 @@ final class RemoMouseModel {
     private var monitor: SiriRemoteHIDMonitor?
     private var multitouchMonitor: SiriRemoteMultitouchMonitor?
     private var isTouchStarted = false
+    private var lastTouchFrameAt = ProcessInfo.processInfo.systemUptime
+    private var lastTouchRestartAt = 0.0
+    private var lastRemoteInteractionAt = 0.0
+    private var touchRecoveryTask: Task<Void, Never>?
     private var buttonInterpreter = SiriRemoteButtonInterpreter()
     private var motionMonitor: SiriRemoteMotionMonitor?
     private var motionEventTask: Task<Void, Never>?
     private var motionTimerTask: Task<Void, Never>?
     private var motionReports: [SiriRemoteRawMotionReport] = []
     private var motionBudget = SiriRemoteMotionCaptureBudget()
+    private var keyboardOverlay: KeyboardOverlayController!
+    private var focusedTextObserver: FocusedTextObserver!
+    var automaticKeyboard = true {
+        didSet { if !automaticKeyboard { keyboardOverlay?.hide() } }
+    }
+    private(set) var isKeyboardVisible = false
 
     var hasAccessibility: Bool { pointer.isTrusted }
 
@@ -43,6 +53,23 @@ final class RemoMouseModel {
             Task { @MainActor in self?.handle(sample) }
         }
         startTouchIfNeeded()
+        keyboardOverlay = KeyboardOverlayController()
+        keyboardOverlay.onVisibilityChanged = { [weak self] visible in
+            self?.isKeyboardVisible = visible
+        }
+        focusedTextObserver = FocusedTextObserver { [weak self] context in
+            guard let self else { return }
+            let wasRemoteDriven = ProcessInfo.processInfo.systemUptime
+                - self.lastRemoteInteractionAt <= 1.2
+            if self.automaticKeyboard, wasRemoteDriven, let context {
+                self.keyboardOverlay.show(context: context)
+            } else if context == nil {
+                self.keyboardOverlay.hide()
+            }
+        }
+        if ProcessInfo.processInfo.arguments.contains("--show-keyboard") {
+            Task { @MainActor [weak self] in self?.showKeyboard() }
+        }
         if ProcessInfo.processInfo.arguments.contains("--capture-motion") {
             Task { @MainActor [weak self] in
                 self?.startMotionCapture()
@@ -52,7 +79,10 @@ final class RemoMouseModel {
 
     func toggle() {
         isEnabled.toggle()
-        if !isEnabled { pointer.releaseAll() }
+        if !isEnabled {
+            pointer.releaseAll()
+            keyboardOverlay?.hide()
+        }
     }
 
     func requestAccessibility() { pointer.requestAccessibility() }
@@ -61,8 +91,13 @@ final class RemoMouseModel {
         cancelMotionCapture()
         pointer.releaseAll()
         monitor?.stop()
+        focusedTextObserver?.stop()
+        keyboardOverlay?.hide()
         NSApplication.shared.terminate(nil)
     }
+
+    func showKeyboard() { keyboardOverlay.showManually() }
+    func hideKeyboard() { keyboardOverlay.hide() }
 
     var motionCaptureInstruction: String {
         switch motionCaptureElapsed {
@@ -112,6 +147,7 @@ final class RemoMouseModel {
     }
 
     private func handle(_ event: SiriRemoteHIDEvent) {
+        lastRemoteInteractionAt = ProcessInfo.processInfo.systemUptime
         switch event {
         case .connected:
             connection = .connected
@@ -119,15 +155,18 @@ final class RemoMouseModel {
         case .disconnected:
             connection = .sleeping
             isTouchStarted = false
+            touchRecoveryTask?.cancel()
+            touchRecoveryTask = nil
             pointer.releaseAll()
         case let .frame(frame):
             connection = .connected
-            startTouchIfNeeded()
+            refreshTouchAfterIdleIfNeeded()
             lastInput = "Remote input received"
             handleCommands(buttonInterpreter.commands(for: frame.buttonMask))
             if isEnabled { pointer.handle(frame) }
         case let .element(value):
             connection = .connected
+            refreshTouchAfterIdleIfNeeded()
             lastInput = "Touch input received"
             if isEnabled { pointer.handle(value) }
         }
@@ -140,9 +179,44 @@ final class RemoMouseModel {
     }
 
     private func handle(_ sample: SiriRemoteMultitouchSample) {
+        lastRemoteInteractionAt = ProcessInfo.processInfo.systemUptime
+        lastTouchFrameAt = ProcessInfo.processInfo.systemUptime
+        isTouchStarted = true
+        touchRecoveryTask?.cancel()
+        touchRecoveryTask = nil
         connection = .connected
         lastInput = sample.touchCount > 1 ? "Two-finger touch" : "Touch surface active"
         if isEnabled { pointer.handle(sample, mode: mode) }
+    }
+
+    private func refreshTouchAfterIdleIfNeeded() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastTouchFrameAt >= 2, now - lastTouchRestartAt >= 1 else {
+            startTouchIfNeeded()
+            return
+        }
+        guard touchRecoveryTask == nil else { return }
+        lastTouchRestartAt = now
+        let staleFrameTime = lastTouchFrameAt
+        pointer.releaseAll()
+        lastInput = "Reconnecting touch…"
+        touchRecoveryTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for delay in [0, 350, 900, 1_500] {
+                if delay > 0 {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                }
+                guard !Task.isCancelled, self.lastTouchFrameAt <= staleFrameTime else {
+                    self.touchRecoveryTask = nil
+                    return
+                }
+                self.isTouchStarted = await self.multitouchMonitor?.restartAsync() == true
+            }
+            if self.lastTouchFrameAt <= staleFrameTime {
+                self.lastInput = "Touch unavailable — press a remote button"
+            }
+            self.touchRecoveryTask = nil
+        }
     }
 
     private func handle(_ event: SiriRemoteMotionEvent) {

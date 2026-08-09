@@ -5,9 +5,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef void (*RMTouchCallback)(float x, float y, float pressure, uint32_t state,
-                                size_t touchCount, void *context);
+typedef void (*RMTouchCallback)(double timestamp, float x, float y,
+                                float velocityX, float velocityY,
+                                float pressure, float majorAxis,
+                                float minorAxis, float density,
+                                uint32_t state, size_t touchCount,
+                                void *context);
 
 bool RMStartRemoteTouch(RMTouchCallback callback, void *context);
+bool RMRestartRemoteTouch(void);
 
 #endif

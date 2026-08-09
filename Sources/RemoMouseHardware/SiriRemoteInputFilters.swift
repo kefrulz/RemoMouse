@@ -35,10 +35,13 @@ public struct SiriRemoteScrollFilter: Sendable {
     public mutating func update(
         dx: Double,
         dy: Double,
+        contactArea: Double = 0.006,
         scale: Double,
         timestamp: TimeInterval? = nil
     ) -> SiriRemotePixelDelta {
-        guard hypot(dx, dy) >= 0.0008 else { return .zero }
+        let areaFactor = min(max((contactArea - 0.002) / 0.010, 0), 1)
+        let jitterThreshold = 0.00055 + areaFactor * 0.00055
+        guard hypot(dx, dy) >= jitterThreshold else { return .zero }
 
         if axis == .undecided {
             if abs(dy) > abs(dx) * 1.5 {
@@ -54,7 +57,7 @@ public struct SiriRemoteScrollFilter: Sendable {
         let acceleration = 1 + min(max((magnitude - 0.003) * 40, 0), 1.8)
         let filteredX = axis == .vertical ? 0 : dx * acceleration
         let filteredY = axis == .horizontal ? 0 : dy * acceleration
-        let smoothing = 0.32
+        let smoothing = 0.38 - areaFactor * 0.10
         smoothedX += (filteredX - smoothedX) * smoothing
         smoothedY += (filteredY - smoothedY) * smoothing
         let pixelsX = smoothedX * scale

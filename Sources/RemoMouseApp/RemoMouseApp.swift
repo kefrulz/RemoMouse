@@ -40,6 +40,14 @@ struct RemoMouseApp: App {
 
                 Divider()
 
+                Toggle("Automatic keyboard", isOn: $model.automaticKeyboard)
+                Button(model.isKeyboardVisible ? "Hide Keyboard" : "Show Keyboard",
+                       systemImage: "keyboard") {
+                    model.isKeyboardVisible ? model.hideKeyboard() : model.showKeyboard()
+                }
+
+                Divider()
+
                 if model.isCapturingMotion {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {

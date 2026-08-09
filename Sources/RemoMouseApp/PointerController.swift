@@ -25,6 +25,9 @@ final class PointerController {
     private var touchIntentFilter = SiriRemoteTouchIntentFilter()
     private var scrollGestureActive = false
     private var scrollMomentumTask: Task<Void, Never>?
+    private var smoothedPointerX = 0.0
+    private var smoothedPointerY = 0.0
+    private var lastPointerTimestamp: TimeInterval?
 
     var isTrusted: Bool { AXIsProcessTrusted() }
 
@@ -60,6 +63,9 @@ final class PointerController {
         guard sample.isContact else {
             finishScrollGesture(timestamp: timestamp)
             lastMultitouch = nil
+            smoothedPointerX = 0
+            smoothedPointerY = 0
+            lastPointerTimestamp = nil
             touchIntentFilter.reset()
             return
         }
@@ -70,6 +76,9 @@ final class PointerController {
         )
         guard let prior = lastMultitouch else {
             cancelScrollMomentum()
+            smoothedPointerX = 0
+            smoothedPointerY = 0
+            lastPointerTimestamp = sample.timestamp > 0 ? sample.timestamp : timestamp
             lastMultitouch = sample
             return
         }
@@ -90,6 +99,7 @@ final class PointerController {
             let pixels = scrollFilter.update(
                 dx: dx,
                 dy: dy,
+                contactArea: sample.contactArea,
                 scale: speed * 28,
                 timestamp: timestamp
             )
@@ -102,9 +112,25 @@ final class PointerController {
             }
         } else if touchIntent == .pointer {
             let distance = hypot(dx, dy)
-            let acceleration = 1 + min(distance * 14, 2.5)
-            move(dx: dx * speed * 120 * acceleration,
-                 dy: -dy * speed * 120 * acceleration)
+            let areaFactor = min(max((sample.contactArea - 0.002) / 0.010, 0), 1)
+            let deadZone = 0.00045 + areaFactor * 0.00075
+            let sampleTimestamp = sample.timestamp > 0 ? sample.timestamp : timestamp
+            let elapsed = max(sampleTimestamp - (lastPointerTimestamp ?? sampleTimestamp), 1.0 / 240.0)
+            lastPointerTimestamp = sampleTimestamp
+            guard distance >= deadZone else {
+                lastMultitouch = sample
+                return
+            }
+
+            let measuredVelocity = min(distance / elapsed, 3)
+            let hardwareVelocity = min(hypot(sample.velocityX, sample.velocityY), 3)
+            let velocity = max(measuredVelocity, hardwareVelocity)
+            let gain = 0.92 + min(velocity * 0.75, 1.88)
+            let smoothing = min(max(0.30 + velocity * 0.16 - areaFactor * 0.08, 0.22), 0.76)
+            smoothedPointerX += (dx - smoothedPointerX) * smoothing
+            smoothedPointerY += (dy - smoothedPointerY) * smoothing
+            move(dx: smoothedPointerX * speed * 105 * gain,
+                 dy: -smoothedPointerY * speed * 105 * gain)
         }
         lastMultitouch = sample
     }
@@ -132,6 +158,9 @@ final class PointerController {
         lastX = nil
         lastY = nil
         lastMultitouch = nil
+        smoothedPointerX = 0
+        smoothedPointerY = 0
+        lastPointerTimestamp = nil
         scrollFilter.reset()
         touchIntentFilter.reset()
         clickGuard.setPressed(false, timestamp: ProcessInfo.processInfo.systemUptime)
