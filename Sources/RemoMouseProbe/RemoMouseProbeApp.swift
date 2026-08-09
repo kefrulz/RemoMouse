@@ -6,5 +6,7 @@ struct RemoMouseProbeApp: App {
         WindowGroup("RemoMouse Hardware Probe") {
             ProbeView()
         }
+        .defaultSize(width: 740, height: 760)
+        .windowResizability(.contentMinSize)
     }
 }
