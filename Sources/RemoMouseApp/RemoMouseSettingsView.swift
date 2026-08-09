@@ -5,7 +5,7 @@ private enum RemoMouseSettingsDestination: String, CaseIterable, Identifiable {
     case general = "General"
     case pointer = "Pointer & Click"
     case scrolling = "Scrolling"
-    case buttons = "Buttons"
+    case buttons = "Remote Buttons"
     case airPointer = "Air Pointer"
     case keyboard = "Keyboard"
     case diagnostics = "Diagnostics"
@@ -14,13 +14,25 @@ private enum RemoMouseSettingsDestination: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .general: "gearshape"
+        case .general: "switch.2"
         case .pointer: "cursorarrow.motionlines"
-        case .scrolling: "scroll"
+        case .scrolling: "arrow.up.and.down"
         case .buttons: "appletvremote.gen1"
         case .airPointer: "gyroscope"
         case .keyboard: "keyboard"
-        case .diagnostics: "stethoscope"
+        case .diagnostics: "waveform.path.ecg"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: "Connection and hand preference"
+        case .pointer: "Movement, precision, and physical click"
+        case .scrolling: "One-thumb rail, speed, and momentum"
+        case .buttons: "A clear map of every physical control"
+        case .airPointer: "Move the pointer by moving the remote"
+        case .keyboard: "Remote-friendly text entry"
+        case .diagnostics: "Connection health and motion capture"
         }
     }
 }
@@ -32,22 +44,72 @@ struct RemoMouseSettingsView: View {
 
     var body: some View {
         NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 205, ideal: 218, max: 240)
+        } detail: {
+            ZStack {
+                LinearGradient(
+                    colors: [RemoMouseVisualLanguage.accent.opacity(0.075), .clear, RemoMouseVisualLanguage.mint.opacity(0.035)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        RemoMouseSectionTitle(
+                            title: selection.rawValue,
+                            subtitle: selection.subtitle,
+                            symbol: selection.symbol
+                        )
+                        destinationView
+                    }
+                    .frame(maxWidth: 720, alignment: .topLeading)
+                    .padding(32)
+                }
+            }
+        }
+        .frame(minWidth: 860, idealWidth: 940, minHeight: 610, idealHeight: 680)
+        .sheet(isPresented: $showsCalibration) {
+            CalibrationView(model: model)
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 11) {
+                Image(systemName: "appletvremote.gen1.fill")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(RemoMouseVisualLanguage.accent.gradient, in: .rect(cornerRadius: 11))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("RemoMouse").font(.headline)
+                    Text(model.connection == .connected ? "Remote connected" : model.connection.rawValue)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(16)
+
             List(RemoMouseSettingsDestination.allCases, selection: $selection) { destination in
                 Label(destination.rawValue, systemImage: destination.symbol)
                     .tag(destination)
+                    .padding(.vertical, 2)
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-        } detail: {
-            ScrollView {
-                destinationView
-                    .frame(maxWidth: 680, alignment: .topLeading)
-                    .padding(28)
+            .listStyle(.sidebar)
+
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(model.isEnabled ? RemoMouseVisualLanguage.mint : .secondary)
+                    .frame(width: 7, height: 7)
+                Text(model.isEnabled ? "Remote control active" : "RemoMouse paused")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
             }
-            .navigationTitle(selection.rawValue)
-        }
-        .frame(minWidth: 760, minHeight: 560)
-        .sheet(isPresented: $showsCalibration) {
-            CalibrationView(model: model)
+            .padding(16)
         }
     }
 
@@ -65,182 +127,328 @@ struct RemoMouseSettingsView: View {
     }
 
     private var generalView: some View {
-        Form {
-            Section("Availability") {
-                Toggle("RemoMouse enabled", isOn: enabledBinding)
-                LabeledContent("Remote", value: model.connection.rawValue)
-                LabeledContent("Accessibility", value: model.hasAccessibility ? "Allowed" : "Required")
-                if !model.hasAccessibility {
-                    Button("Open Accessibility Settings…") { model.requestAccessibility() }
+        VStack(spacing: 18) {
+            RemoMouseCard {
+                HStack(spacing: 18) {
+                    ZStack {
+                        Circle().fill(connectionColor.opacity(0.14))
+                        Image(systemName: connectionSymbol)
+                            .font(.system(size: 25, weight: .medium))
+                            .foregroundStyle(connectionColor)
+                    }
+                    .frame(width: 58, height: 58)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.isEnabled ? model.connection.rawValue : "RemoMouse paused")
+                            .font(.title3.weight(.semibold))
+                        Text(model.hasAccessibility ? "Ready to control this Mac" : "Accessibility permission is still required")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("Enabled", isOn: enabledBinding).labelsHidden()
                 }
             }
-            Section("Ergonomics") {
-                Picker("Holding hand", selection: handednessBinding) {
-                    Text("Right").tag(SiriRemoteHandedness.right)
-                    Text("Left").tag(SiriRemoteHandedness.left)
+
+            RemoMouseCard {
+                VStack(spacing: 14) {
+                    RemoMouseSettingRow("Holding Hand", detail: "Places the smart scroll rail under your natural thumb approach") {
+                        Picker("Holding Hand", selection: handednessBinding) {
+                            Text("Left").tag(SiriRemoteHandedness.left)
+                            Text("Right").tag(SiriRemoteHandedness.right)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 180)
+                    }
+                    if !model.hasAccessibility {
+                        RemoMouseDivider()
+                        RemoMouseSettingRow("Accessibility", detail: "Needed to move, click, scroll, and type") {
+                            Button("Open Settings…") { model.requestAccessibility() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
                 }
-                Text("The smart scroll rail follows the side where your thumb approaches the surface.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
     }
 
     private var pointerView: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            RemoteTouchPreview(sample: model.touchPreviewSample, profile: model.ergonomicProfile)
-                .frame(maxWidth: 420)
+        VStack(spacing: 18) {
+            HStack(alignment: .top, spacing: 18) {
+                RemoMouseCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("LIVE THUMB POSITION")
+                            .font(.caption2.weight(.bold))
+                            .tracking(0.7)
+                            .foregroundStyle(.secondary)
+                        RemoteTouchPreview(sample: model.touchPreviewSample, profile: model.ergonomicProfile)
+                            .frame(height: 175)
+                        Label("Physical clicks stay anchored until you deliberately drag", systemImage: "scope")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
 
-            Form {
-                Section("Feel") {
-                    Picker("Preset", selection: presetBinding) {
-                        Text("Precise").tag(SiriRemoteSpeedPreset.precise)
-                        Text("Balanced").tag(SiriRemoteSpeedPreset.balanced)
-                        Text("Fast").tag(SiriRemoteSpeedPreset.fast)
-                    }
-                    .pickerStyle(.segmented)
-                    LabeledContent("Pointer speed") {
-                        Slider(value: pointerSpeedBinding, in: 2...14, step: 0.5)
-                            .frame(width: 260)
+                RemoMouseCard {
+                    VStack(alignment: .leading, spacing: 13) {
+                        Label("One Thumb, Three Intentions", systemImage: "hand.point.up.left.fill")
+                            .font(.headline)
+                        intentRow("Aim", detail: "Glide anywhere on the surface", symbol: "cursorarrow.motionlines")
+                        intentRow("Click", detail: "Press without pointer jump", symbol: "cursorarrow.click")
+                        intentRow("Drag", detail: "Press, then move deliberately", symbol: "rectangle.and.hand.point.up.left")
                     }
                 }
-                Section("Click") {
-                    Toggle("Tap to click", isOn: tapToClickBinding)
-                    Text("Physical press stays the primary and most precise click. Pointer movement is anchored while the surface compresses.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Section {
-                    Button("Personalize for My Thumb…") { showsCalibration = true }
-                        .buttonStyle(.borderedProminent)
-                    Button("Reset Pointer and Scrolling") { model.resetErgonomicProfile() }
+                .frame(width: 285)
+            }
+
+            RemoMouseCard {
+                VStack(spacing: 14) {
+                    RemoMouseSettingRow("Feel", detail: "Affects pointer acceleration and scrolling together") {
+                        Picker("Feel", selection: presetBinding) {
+                            Text("Precise").tag(SiriRemoteSpeedPreset.precise)
+                            Text("Balanced").tag(SiriRemoteSpeedPreset.balanced)
+                            Text("Fast").tag(SiriRemoteSpeedPreset.fast)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 285)
+                    }
+                    RemoMouseDivider()
+                    RemoMouseSettingRow("Pointer Speed") {
+                        HStack {
+                            Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
+                            Slider(value: pointerSpeedBinding, in: 2...14, step: 0.5)
+                                .tint(RemoMouseVisualLanguage.accent)
+                            Image(systemName: "hare.fill").foregroundStyle(.secondary)
+                        }
+                        .frame(width: 300)
+                    }
+                    RemoMouseDivider()
+                    RemoMouseSettingRow("Tap to Click", detail: "Physical press remains the most stable default") {
+                        Toggle("Tap to Click", isOn: tapToClickBinding).labelsHidden()
+                    }
                 }
             }
-            .formStyle(.grouped)
+
+            HStack {
+                Button("Personalize for My Thumb…", systemImage: "wand.and.stars") { showsCalibration = true }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                Button("Restore Balanced Defaults") { model.resetErgonomicProfile() }
+                    .controlSize(.large)
+                Spacer()
+            }
         }
     }
 
     private var scrollingView: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            RemoteTouchPreview(sample: model.touchPreviewSample, profile: model.ergonomicProfile)
-                .frame(maxWidth: 420)
-            Text("Begin along the highlighted thumb rail and move vertically. Once scrolling locks, your thumb can drift inward naturally.")
-                .foregroundStyle(.secondary)
-
-            Form {
-                Section("Smart Thumb Rail") {
-                    LabeledContent("Rail width") {
-                        HStack {
-                            Slider(value: railWidthBinding, in: 0.14...0.24, step: 0.01)
-                                .frame(width: 240)
-                            Text(model.ergonomicProfile.railWidth, format: .percent.precision(.fractionLength(0)))
-                                .monospacedDigit()
-                                .frame(width: 42, alignment: .trailing)
-                        }
+        VStack(spacing: 18) {
+            RemoMouseCard {
+                HStack(spacing: 26) {
+                    RemoteTouchPreview(sample: model.touchPreviewSample, profile: model.ergonomicProfile)
+                        .frame(width: 330, height: 205)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Smart Thumb Rail", systemImage: "arrow.up.and.down.circle.fill")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(RemoMouseVisualLanguage.accent)
+                        Text("Begin vertically on the blue edge. Once scrolling locks, your thumb can drift inward naturally without moving the pointer.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Label("Horizontal intent escapes back to pointer control", systemImage: "arrow.turn.up.left")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    LabeledContent("Scroll speed") {
-                        Slider(value: scrollSpeedBinding, in: 2...14, step: 0.5)
-                            .frame(width: 260)
-                    }
-                    Toggle("Momentum after a deliberate flick", isOn: momentumBinding)
-                }
-                Section("Direction") {
-                    LabeledContent("Scroll direction", value: "Follow macOS")
-                    Text("RemoMouse uses the system's natural scrolling preference.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
+
+            RemoMouseCard {
+                VStack(spacing: 14) {
+                    RemoMouseSettingRow("Rail Width", detail: "Wider is easier to find; narrower leaves more aiming space") {
+                        HStack {
+                            Slider(value: railWidthBinding, in: 0.14...0.24, step: 0.01)
+                                .tint(RemoMouseVisualLanguage.accent)
+                            Text(model.ergonomicProfile.railWidth, format: .percent.precision(.fractionLength(0)))
+                                .monospacedDigit()
+                                .frame(width: 40, alignment: .trailing)
+                        }
+                        .frame(width: 300)
+                    }
+                    RemoMouseDivider()
+                    RemoMouseSettingRow("Scroll Speed") {
+                        Slider(value: scrollSpeedBinding, in: 2...14, step: 0.5)
+                            .tint(RemoMouseVisualLanguage.accent)
+                            .frame(width: 300)
+                    }
+                    RemoMouseDivider()
+                    RemoMouseSettingRow("Momentum", detail: "Continue naturally after a deliberate flick") {
+                        Toggle("Momentum", isOn: momentumBinding).labelsHidden()
+                    }
+                    RemoMouseDivider()
+                    RemoMouseSettingRow("Direction", detail: "Uses the Natural scrolling choice in macOS") {
+                        Text("Follow macOS").foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
     }
 
     private var buttonsView: some View {
-        Form {
-            Section("Touch Surface") {
-                mappingRow("Physical press", action: "Primary click", symbol: "cursorarrow.click")
-                mappingRow("Press and move", action: "Drag", symbol: "rectangle.and.hand.point.up.left")
-                mappingRow("Right thumb rail", action: "Scroll", symbol: "scroll")
-            }
-            Section("Remote Buttons") {
-                mappingRow("Menu", action: "Pause or resume RemoMouse", symbol: "pause.circle")
-                mappingRow("Play/Pause", action: "Change interaction mode", symbol: "arrow.triangle.2.circlepath")
-                mappingRow("Home / TV", action: "Mission Control", symbol: "rectangle.3.group")
-                mappingRow("Volume Up", action: "Increase pointer speed", symbol: "plus.circle")
-                mappingRow("Volume Down", action: "Decrease pointer speed", symbol: "minus.circle")
+        HStack(alignment: .top, spacing: 18) {
+            buttonGroup("Touch Surface", rows: [
+                ("Physical Press", "Primary Click", "cursorarrow.click"),
+                ("Press + Move", "Drag", "rectangle.and.hand.point.up.left"),
+                ("Right Thumb Rail", "Scroll", "arrow.up.and.down")
+            ])
+            buttonGroup("Remote Buttons", rows: [
+                ("Menu", "Pause / Resume", "pause.circle"),
+                ("Play / Pause", "Change Mode", "arrow.triangle.2.circlepath"),
+                ("Home / TV", "Mission Control", "rectangle.3.group"),
+                ("Volume", "Pointer Speed", "cursorarrow.motionlines")
+            ])
+        }
+    }
+
+    private func buttonGroup(_ title: String, rows: [(String, String, String)]) -> some View {
+        RemoMouseCard {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title).font(.headline)
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    if index > 0 { RemoMouseDivider() }
+                    HStack(spacing: 12) {
+                        Image(systemName: row.2)
+                            .foregroundStyle(RemoMouseVisualLanguage.accent)
+                            .frame(width: 28, height: 28)
+                            .background(RemoMouseVisualLanguage.accent.opacity(0.10), in: .rect(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.0).font(.subheadline.weight(.medium))
+                            Text(row.1).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                }
             }
         }
-        .formStyle(.grouped)
+        .frame(maxWidth: .infinity)
     }
 
     private var airPointerView: some View {
-        Form {
-            Section("Motion") {
-                LabeledContent("Status", value: model.hasAirPointer ? "Available" : "Not detected")
+        RemoMouseCard {
+            VStack(spacing: 20) {
+                ZStack {
+                    Circle().fill((model.hasAirPointer ? RemoMouseVisualLanguage.accent : Color.secondary).opacity(0.11))
+                    Image(systemName: "gyroscope")
+                        .font(.system(size: 38, weight: .medium))
+                        .foregroundStyle(model.hasAirPointer ? RemoMouseVisualLanguage.accent : .secondary)
+                }
+                .frame(width: 82, height: 82)
+                Text(model.hasAirPointer ? "Motion Ready" : "Motion Not Detected")
+                    .font(.title2.weight(.semibold))
+                Text(model.hasAirPointer
+                     ? "Choose Air Pointer in the menu-bar popover, then hold still briefly to establish a neutral pose."
+                     : "Air Pointer appears automatically when this remote and macOS provide real gyroscope samples. Touch control remains fully available.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 480)
                 if model.hasAirPointer {
-                    Text("Hold still briefly when entering Air Pointer so RemoMouse can establish a neutral pose.")
-                } else {
-                    Text("Air Pointer becomes available only after the connected remote delivers real gyroscope samples.")
-                        .foregroundStyle(.secondary)
+                    Button("Use Air Pointer", systemImage: "gyroscope") { model.selectMode(.airPointer) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                 }
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 26)
         }
-        .formStyle(.grouped)
     }
 
     private var keyboardView: some View {
-        Form {
-            Section("On-Screen Keyboard") {
-                Toggle("Show automatically for text fields", isOn: $model.automaticKeyboard)
-                Button(model.isKeyboardVisible ? "Hide Keyboard" : "Show Keyboard") {
-                    model.isKeyboardVisible ? model.hideKeyboard() : model.showKeyboard()
+        VStack(spacing: 18) {
+            RemoMouseCard {
+                VStack(spacing: 18) {
+                    HStack(spacing: 7) {
+                        ForEach(["Q", "W", "E", "R", "T", "Y", "U"], id: \.self) { key in
+                            Text(key)
+                                .font(.caption.weight(.medium))
+                                .frame(width: 42, height: 34)
+                                .background(.primary.opacity(0.07), in: .rect(cornerRadius: 8))
+                        }
+                    }
+                    Text("The keyboard opens only after the remote focuses a text field and positions itself away from what you are typing.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 520)
                 }
-                Text("The keyboard appears only after remote-driven focus enters an editable field and stays clear of that field.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
             }
-            Section("Privacy") {
-                Label("Secure fields never expose their contents to RemoMouse.", systemImage: "lock.fill")
+            RemoMouseCard {
+                VStack(spacing: 14) {
+                    RemoMouseSettingRow("Show Automatically", detail: "Only for text fields focused using RemoMouse") {
+                        Toggle("Show Automatically", isOn: $model.automaticKeyboard).labelsHidden()
+                    }
+                    RemoMouseDivider()
+                    RemoMouseSettingRow("Keyboard Preview", detail: "Secure fields never expose their contents") {
+                        Button(model.isKeyboardVisible ? "Hide Keyboard" : "Show Keyboard") {
+                            model.isKeyboardVisible ? model.hideKeyboard() : model.showKeyboard()
+                        }
+                    }
+                }
             }
         }
-        .formStyle(.grouped)
     }
 
     private var diagnosticsView: some View {
-        Form {
-            Section("Connection") {
-                LabeledContent("State", value: model.connection.rawValue)
-                LabeledContent("Last activity", value: model.lastInput)
-                LabeledContent("Accessibility", value: model.hasAccessibility ? "Allowed" : "Required")
-                Text("If the remote is sleeping, press any button once. RemoMouse retries touch automatically.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(spacing: 18) {
+            RemoMouseCard {
+                VStack(spacing: 14) {
+                    diagnosticRow("Connection", value: model.connection.rawValue, symbol: connectionSymbol, color: connectionColor)
+                    RemoMouseDivider()
+                    diagnosticRow("Last Activity", value: model.lastInput, symbol: "waveform", color: RemoMouseVisualLanguage.accent)
+                    RemoMouseDivider()
+                    diagnosticRow("Accessibility", value: model.hasAccessibility ? "Allowed" : "Required", symbol: "hand.raised.fill", color: model.hasAccessibility ? RemoMouseVisualLanguage.mint : .orange)
+                }
             }
-            Section("Motion Capture") {
-                if model.isCapturingMotion {
-                    ProgressView(value: Double(model.motionCaptureElapsed), total: 20)
-                    LabeledContent("Instruction", value: model.motionCaptureInstruction)
-                    LabeledContent("Reports", value: "\(model.motionCaptureReportCount)")
-                    Button("Cancel Capture", role: .cancel) { model.cancelMotionCapture() }
-                } else {
-                    Button("Capture Motion Diagnostics…") { model.startMotionCapture() }
-                    Text(model.motionCaptureStatus.isEmpty
-                         ? "Twenty seconds; raw sensor data remains on this Mac."
-                         : model.motionCaptureStatus)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            RemoMouseCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    Label("Motion Capture", systemImage: "gyroscope")
+                        .font(.headline)
+                    if model.isCapturingMotion {
+                        ProgressView(value: Double(model.motionCaptureElapsed), total: 20)
+                            .tint(RemoMouseVisualLanguage.accent)
+                        Text(model.motionCaptureInstruction).foregroundStyle(.secondary)
+                        HStack {
+                            Text("\(model.motionCaptureReportCount) reports").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Cancel", role: .cancel) { model.cancelMotionCapture() }
+                        }
+                    } else {
+                        Text(model.motionCaptureStatus.isEmpty ? "Capture a short local sensor trace when diagnosing Air Pointer availability." : model.motionCaptureStatus)
+                            .foregroundStyle(.secondary)
+                        Button("Capture Motion Diagnostics…") { model.startMotionCapture() }
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
-    private func mappingRow(_ input: String, action: String, symbol: String) -> some View {
-        LabeledContent {
-            Label(action, systemImage: symbol)
-        } label: {
-            Text(input)
+    private func intentRow(_ title: String, detail: String, symbol: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(RemoMouseVisualLanguage.accent)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline.weight(.medium))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func diagnosticRow(_ title: String, value: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(color).frame(width: 24)
+            Text(title)
+            Spacer()
+            Text(value).foregroundStyle(.secondary)
         }
     }
 
@@ -250,10 +458,7 @@ struct RemoMouseSettingsView: View {
         })
     }
 
-    private var handednessBinding: Binding<SiriRemoteHandedness> {
-        profileBinding(\.handedness)
-    }
-
+    private var handednessBinding: Binding<SiriRemoteHandedness> { profileBinding(\.handedness) }
     private var pointerSpeedBinding: Binding<Double> { profileBinding(\.pointerSpeed) }
     private var scrollSpeedBinding: Binding<Double> { profileBinding(\.scrollSpeed) }
     private var railWidthBinding: Binding<Double> { profileBinding(\.railWidth) }
@@ -278,9 +483,7 @@ struct RemoMouseSettingsView: View {
         )
     }
 
-    private func profileBinding<Value>(
-        _ keyPath: WritableKeyPath<SiriRemoteErgonomicProfile, Value>
-    ) -> Binding<Value> {
+    private func profileBinding<Value>(_ keyPath: WritableKeyPath<SiriRemoteErgonomicProfile, Value>) -> Binding<Value> {
         Binding(
             get: { model.ergonomicProfile[keyPath: keyPath] },
             set: { value in
@@ -289,5 +492,23 @@ struct RemoMouseSettingsView: View {
                 model.applyErgonomicProfile(profile)
             }
         )
+    }
+
+    private var connectionColor: Color {
+        if !model.isEnabled { return .secondary }
+        return switch model.connection {
+        case .connected: RemoMouseVisualLanguage.mint
+        case .sleeping: .orange
+        case .looking: RemoMouseVisualLanguage.accent
+        }
+    }
+
+    private var connectionSymbol: String {
+        if !model.isEnabled { return "pause.circle.fill" }
+        return switch model.connection {
+        case .connected: "checkmark.circle.fill"
+        case .sleeping: "moon.zzz.fill"
+        case .looking: "antenna.radiowaves.left.and.right"
+        }
     }
 }

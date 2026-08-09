@@ -116,6 +116,18 @@ final class RemoMouseModel {
         }
     }
 
+    func selectMode(_ newMode: RemoMouseInputMode) {
+        guard newMode != .airPointer || hasAirPointer else { return }
+        guard mode != newMode else { return }
+        pointer.releaseAll()
+        mode = newMode
+        lastInput = switch newMode {
+        case .pointer: "Trackpad mode"
+        case .scroll: "Scroll mode"
+        case .airPointer: "Air Pointer mode"
+        }
+    }
+
     func requestAccessibility() { pointer.requestAccessibility() }
 
     func applyErgonomicProfile(_ profile: SiriRemoteErgonomicProfile) {
