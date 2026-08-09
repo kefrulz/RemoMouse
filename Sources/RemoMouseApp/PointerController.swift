@@ -17,6 +17,7 @@ final class PointerController {
     private var lastButtonMask: UInt8 = 0
     private var scrollFilter = SiriRemoteScrollFilter()
     private var clickGuard = SiriRemoteClickGuard()
+    private var touchIntentFilter = SiriRemoteTouchIntentFilter()
 
     var isTrusted: Bool { AXIsProcessTrusted() }
 
@@ -51,8 +52,14 @@ final class PointerController {
         guard sample.isContact else {
             lastMultitouch = nil
             scrollFilter.reset()
+            touchIntentFilter.reset()
             return
         }
+        let touchIntent = touchIntentFilter.update(
+            x: sample.x,
+            y: sample.y,
+            isContact: true
+        )
         guard let prior = lastMultitouch else {
             lastMultitouch = sample
             return
@@ -70,7 +77,7 @@ final class PointerController {
             return
         }
 
-        if sample.touchCount > 1 || mode == .scroll {
+        if sample.touchCount > 1 || mode == .scroll || touchIntent == .verticalScroll {
             let pixels = scrollFilter.update(dx: dx, dy: dy, scale: speed * 28)
             scroll(pixels)
         } else {
@@ -97,6 +104,7 @@ final class PointerController {
         lastY = nil
         lastMultitouch = nil
         scrollFilter.reset()
+        touchIntentFilter.reset()
         clickGuard.setPressed(false, timestamp: ProcessInfo.processInfo.systemUptime)
     }
 
