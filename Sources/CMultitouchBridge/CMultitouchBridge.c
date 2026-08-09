@@ -2,6 +2,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <dlfcn.h>
+#include <unistd.h>
 
 typedef const void *MTDeviceRef;
 
@@ -31,6 +32,8 @@ typedef io_service_t (*GetDeviceServiceFunction)(MTDeviceRef);
 typedef void (*FrameFunction)(MTDeviceRef, RMTouch *, size_t, double, size_t, void *);
 typedef void (*RegisterFunction)(MTDeviceRef, FrameFunction, void *);
 typedef int32_t (*StartFunction)(MTDeviceRef, int32_t);
+typedef int32_t (*StopFunction)(MTDeviceRef);
+typedef bool (*IsRunningFunction)(MTDeviceRef);
 
 static RMTouchCallback outputCallback = NULL;
 static void *outputContext = NULL;
@@ -56,13 +59,17 @@ static void receiveFrame(MTDeviceRef device, RMTouch *touches, size_t count,
     (void)device; (void)timestamp; (void)frame; (void)context;
     if (!outputCallback) return;
     if (count == 0 || !touches) {
-        outputCallback(0, 0, 0, 0, 0, outputContext);
+        outputCallback(timestamp, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, outputContext);
         return;
     }
     RMTouch touch = touches[0];
-    outputCallback(touch.normalizedVector.position.x,
+    outputCallback(timestamp,
+                   touch.normalizedVector.position.x,
                    touch.normalizedVector.position.y,
-                   touch.pressure, touch.state, count, outputContext);
+                   touch.normalizedVector.velocity.x,
+                   touch.normalizedVector.velocity.y,
+                   touch.pressure, touch.majorAxis, touch.minorAxis,
+                   touch.density, touch.state, count, outputContext);
 }
 
 bool RMStartRemoteTouch(RMTouchCallback callback, void *context) {
@@ -79,6 +86,7 @@ bool RMStartRemoteTouch(RMTouchCallback callback, void *context) {
     GetDeviceServiceFunction getService = (GetDeviceServiceFunction)dlsym(framework, "MTDeviceGetService");
     RegisterFunction registerFrame = (RegisterFunction)dlsym(framework, "MTRegisterContactFrameCallbackWithRefcon");
     StartFunction startDevice = (StartFunction)dlsym(framework, "MTDeviceStart");
+    IsRunningFunction isRunning = (IsRunningFunction)dlsym(framework, "MTDeviceIsRunning");
     if (!createList || !getService || !registerFrame || !startDevice) return false;
 
     CFArrayRef devices = createList();
@@ -99,9 +107,15 @@ bool RMStartRemoteTouch(RMTouchCallback callback, void *context) {
         bool productMatches = numberPropertyEquals(service, CFSTR("ProductID"), 621);
         if (!vendorMatches || !productMatches) continue;
 
-        registerFrame(device, receiveFrame, context);
-        int32_t status = startDevice(device, 0);
-        if (status == 0) {
+        bool alreadyRegistered = retainedDevices && CFArrayContainsValue(
+            retainedDevices,
+            CFRangeMake(0, CFArrayGetCount(retainedDevices)),
+            device
+        );
+        if (!alreadyRegistered) registerFrame(device, receiveFrame, context);
+        bool running = isRunning ? isRunning(device) : false;
+        int32_t status = running ? 0 : startDevice(device, 0);
+        if (status == 0 || (isRunning && isRunning(device))) {
             CFArrayAppendValue(startedDevices, device);
             started = true;
         }
@@ -114,4 +128,37 @@ bool RMStartRemoteTouch(RMTouchCallback callback, void *context) {
         CFRelease(startedDevices);
     }
     return started;
+}
+
+bool RMRestartRemoteTouch(void) {
+    if (!retainedDevices || CFArrayGetCount(retainedDevices) == 0) return false;
+
+    void *framework = dlopen(
+        "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport",
+        RTLD_NOW | RTLD_LOCAL
+    );
+    if (!framework) return false;
+
+    StartFunction startDevice = (StartFunction)dlsym(framework, "MTDeviceStart");
+    StopFunction stopDevice = (StopFunction)dlsym(framework, "MTDeviceStop");
+    IsRunningFunction isRunning = (IsRunningFunction)dlsym(framework, "MTDeviceIsRunning");
+    if (!startDevice) return false;
+
+    bool restarted = false;
+    CFIndex count = CFArrayGetCount(retainedDevices);
+    for (CFIndex index = 0; index < count; index++) {
+        MTDeviceRef device = CFArrayGetValueAtIndex(retainedDevices, index);
+        if (stopDevice) {
+            stopDevice(device);
+            if (isRunning) {
+                for (int attempt = 0; attempt < 25 && isRunning(device); attempt++) {
+                    usleep(10000);
+                }
+            }
+        }
+        if (startDevice(device, 0) == 0 || (isRunning && isRunning(device))) {
+            restarted = true;
+        }
+    }
+    return restarted;
 }

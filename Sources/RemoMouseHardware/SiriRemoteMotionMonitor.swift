@@ -8,9 +8,16 @@ public enum SiriRemoteMotionEvent: Sendable {
     case warning(String)
 }
 
-/// Passively observes only the first-generation Siri Remote sensor interfaces.
+/// Passively observes only the first-generation Siri Remote sensor interface.
 /// It never seizes a HID device and never generates pointer output.
 public final class SiriRemoteMotionMonitor: @unchecked Sendable {
+    static let matchingCriteria: [String: Int] = [
+        kIOHIDVendorIDKey: 76,
+        kIOHIDProductIDKey: 621,
+        kIOHIDPrimaryUsagePageKey: 0xFF00,
+        kIOHIDPrimaryUsageKey: 0x10,
+    ]
+
     private final class ReportBuffer {
         let bytes: UnsafeMutablePointer<UInt8>
         let capacity: Int
@@ -47,13 +54,8 @@ public final class SiriRemoteMotionMonitor: @unchecked Sendable {
         guard !isStarted else { return }
         isStarted = true
 
-        let matching: [String: Any] = [
-            kIOHIDVendorIDKey: 76,
-            kIOHIDProductIDKey: 621,
-            kIOHIDPrimaryUsagePageKey: 32,
-        ]
         let context = Unmanaged.passUnretained(self).toOpaque()
-        IOHIDManagerSetDeviceMatching(manager, matching as CFDictionary)
+        IOHIDManagerSetDeviceMatching(manager, Self.matchingCriteria as CFDictionary)
         IOHIDManagerRegisterDeviceMatchingCallback(manager, Self.deviceMatched, context)
         IOHIDManagerRegisterDeviceRemovalCallback(manager, Self.deviceRemoved, context)
         IOHIDManagerScheduleWithRunLoop(
@@ -87,13 +89,12 @@ public final class SiriRemoteMotionMonitor: @unchecked Sendable {
         guard reportBuffers[key] == nil else { return }
 
         let requestedInterval = NSNumber(value: 8_000)
-        guard IOHIDDeviceSetProperty(
+        if !IOHIDDeviceSetProperty(
             device,
             kIOHIDReportIntervalKey as CFString,
             requestedInterval
-        ) else {
+        ) {
             continuation?.yield(.warning("The Siri Remote sensor rejected its sampling interval"))
-            return
         }
 
         let property = IOHIDDeviceGetProperty(device, kIOHIDMaxInputReportSizeKey as CFString)

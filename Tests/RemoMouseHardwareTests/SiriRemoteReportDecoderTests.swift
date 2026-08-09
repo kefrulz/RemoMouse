@@ -9,6 +9,38 @@ import Testing
     #expect(frame?.touch == nil)
 }
 
+@Test func recognizesStandardHIDPrimaryButtonElement() {
+    let pressed = SiriRemoteElementValue(
+        usagePage: 0x09,
+        usage: 0x01,
+        value: 1,
+        logicalMinimum: 0,
+        logicalMaximum: 1
+    )
+    let released = SiriRemoteElementValue(
+        usagePage: 0x09,
+        usage: 0x01,
+        value: 0,
+        logicalMinimum: 0,
+        logicalMaximum: 1
+    )
+
+    #expect(pressed.primaryButtonPressed == true)
+    #expect(released.primaryButtonPressed == false)
+}
+
+@Test func doesNotTreatOtherHIDButtonsAsPrimaryClick() {
+    let secondary = SiriRemoteElementValue(
+        usagePage: 0x09,
+        usage: 0x02,
+        value: 1,
+        logicalMinimum: 0,
+        logicalMaximum: 1
+    )
+
+    #expect(secondary.primaryButtonPressed == nil)
+}
+
 @Test func decodesTouchReportWithContact() {
     let bytes: [UInt8] = [
         1, 0x80, 50, 0, 0, 0,

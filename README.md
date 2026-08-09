@@ -1,12 +1,12 @@
 # RemoMouse
 
-RemoMouse turns a first-generation Siri Remote into a precise pointer and system controller for macOS Tahoe. It is native, local-only, and open source.
+RemoMouse turns a first-generation Siri Remote into a one-handed pointer and system controller for macOS Tahoe. It is native, local-only, and open source.
 
 ## Status
 
-RemoMouse 0.1.0 is a public beta. It runs in the menu bar and supports touch pointer movement, click and drag, secondary click, continuous precision scrolling with momentum, pointer/scroll modes, speed control, Mission Control, and pause/resume.
+RemoMouse 0.1.0 is the current public beta. The repository's development build adds a redesigned right-thumb experience: adaptive pointer filtering, click anchoring, click-and-drag, a dedicated right-edge scroll rail, trackpad-style scroll phases and momentum, persistent settings, and guided personal calibration.
 
-This beta intentionally ships the dependable core before customization. Per-app profiles, editable button mappings, launch at login, onboarding, a settings window, notarization, and Air Pointer are deferred and are not advertised as complete.
+The menu-bar popover keeps everyday controls compact. The native Settings window contains Pointer & Click, Scrolling, Buttons, Air Pointer, Keyboard, and Diagnostics sections. Per-app profiles, editable button mappings, launch at login, notarization, and automatic updates remain future work.
 
 ## Download
 
@@ -23,13 +23,18 @@ Building from source additionally requires Xcode 26.6 or newer.
 
 | Remote input | Action |
 | --- | --- |
-| Touch | Move pointer; swipe the right edge or use two fingers for trackpad-style scrolling |
-| Touch click | Primary click and drag |
+| One-thumb touch | Move the pointer with adaptive precision |
+| Physical touch-surface click | Primary click, anchored so the pointer does not jump |
+| Click and move | Drag with the primary button held |
+| Right-edge thumb gesture | Smooth scrolling with momentum |
+| Two-finger touch | Optional precision scrolling |
 | Menu | Secondary click |
 | Play/Pause | Toggle Pointer and Scroll modes |
 | Volume | Adjust pointer speed |
 | Home/TV | Mission Control |
 | Siri | Pause/resume |
+
+The default profile is optimized for holding the remote in the right hand and operating it with one thumb. Open **Settings → Pointer & Click → Calibrate** for a guided six-step personal fit. Calibration can be skipped; conservative defaults are applied immediately.
 
 ## Build and test
 
@@ -39,13 +44,13 @@ Scripts/package-app.sh release
 open .build/RemoMouse.app
 ```
 
-On first launch, open the menu-bar popover and choose **Allow Accessibility…**, then enable RemoMouse in System Settings → Privacy & Security → Accessibility. RemoMouse never prompts automatically on later launches. Press a remote button to wake it after it has been idle.
+On first launch, open the menu-bar popover and choose **Allow Accessibility…**, then enable RemoMouse in System Settings → Privacy & Security → Accessibility. RemoMouse never prompts automatically on later launches. Press a remote button to wake it after it has been idle; the input service retries when the remote becomes active again.
 
 ## Compatibility note
 
 Buttons use public IOKit HID APIs. On current macOS, first-generation touch data is exposed through Apple's private `MultitouchSupport` framework. That compatibility bridge is dynamically loaded, strictly filtered to the Siri Remote, and documented in [Architecture](docs/ARCHITECTURE.md). This prevents initial Mac App Store distribution and may require updates after macOS changes.
 
-Air Pointer is not enabled in 0.1.0 because the validated Mac did not deliver usable motion reports from this remote. The evidence and release gate are documented in the [motion capability report](docs/hardware/first-generation-motion-report.md); the working touch and button paths are unaffected.
+Air Pointer appears only when macOS delivers real motion samples from the connected remote. It stays unavailable when the hardware or operating system exposes no usable motion stream; touch and button input continue normally. The evidence and release gate are documented in the [motion capability report](docs/hardware/first-generation-motion-report.md).
 
 ## Privacy
 
@@ -53,7 +58,6 @@ RemoMouse is local-only. Hardware captures stay under the user's Application Sup
 
 ## Roadmap
 
-- Optional gyroscope-based Air Pointer mode with deliberate activation and recentering
 - Per-app profiles and customizable mappings
 - Developer ID signing, notarization, and automatic updates
 
@@ -64,6 +68,7 @@ Contributions are welcome under [CONTRIBUTING.md](CONTRIBUTING.md). Report vulne
 ## Project documentation
 
 - [Product and technical design](docs/superpowers/specs/2026-08-09-remomouse-design.md)
+- [One-thumb ergonomic redesign](docs/superpowers/specs/2026-08-10-one-thumb-redesign-design.md)
 - [Hardware-validation plan](docs/superpowers/plans/2026-08-09-remomouse-hardware-validation.md)
 - [Hardware-validation issue](https://github.com/kefrulz/RemoMouse/issues/1)
 
