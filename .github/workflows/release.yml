@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Verify release tag
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/RemoMouseInfo.plist)
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Test
+        run: swift test --parallel
+      - name: Build app
+        run: Scripts/package-app.sh release
+      - name: Verify signature
+        run: codesign --verify --deep --strict .build/RemoMouse.app
+      - name: Archive and checksum
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent .build/RemoMouse.app "RemoMouse-${GITHUB_REF_NAME}-macOS.zip"
+          shasum -a 256 "RemoMouse-${GITHUB_REF_NAME}-macOS.zip" > "RemoMouse-${GITHUB_REF_NAME}-macOS.zip.sha256"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "RemoMouse-${GITHUB_REF_NAME}-macOS.zip" \
+            "RemoMouse-${GITHUB_REF_NAME}-macOS.zip.sha256" \
+            --title "RemoMouse $GITHUB_REF_NAME" \
+            --generate-notes \
+            --prerelease
