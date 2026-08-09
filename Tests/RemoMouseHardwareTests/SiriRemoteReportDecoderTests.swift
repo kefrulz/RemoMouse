@@ -62,6 +62,40 @@ import Testing
     #expect(output.y < 10)
 }
 
+@Test func scrollMomentumRequiresARecentDeliberateSwipe() {
+    var recent = SiriRemoteScrollFilter()
+    _ = recent.update(dx: 0, dy: 0.02, scale: 200, timestamp: 1.00)
+    _ = recent.update(dx: 0, dy: 0.03, scale: 200, timestamp: 1.02)
+    #expect(recent.end(timestamp: 1.03) != nil)
+
+    var stale = SiriRemoteScrollFilter()
+    _ = stale.update(dx: 0, dy: 0.02, scale: 200, timestamp: 1.00)
+    _ = stale.update(dx: 0, dy: 0.03, scale: 200, timestamp: 1.02)
+    #expect(stale.end(timestamp: 1.30) == nil)
+}
+
+@Test func scrollMomentumDecaysWithoutReversingAndTerminates() throws {
+    var momentum = SiriRemoteScrollMomentum(velocityX: 0, velocityY: 300)
+    var windows: [Int32] = []
+
+    for _ in 0..<4 {
+        var windowTotal: Int32 = 0
+        for _ in 0..<10 {
+            guard let delta = momentum.step(elapsed: 0.008) else { break }
+            #expect(delta.y >= 0)
+            windowTotal += abs(delta.y)
+        }
+        windows.append(windowTotal)
+    }
+
+    #expect(windows[0] > windows[1])
+    #expect(windows[1] >= windows[2])
+    for _ in 0..<100 {
+        if momentum.step(elapsed: 0.008) == nil { break }
+    }
+    #expect(momentum.step(elapsed: 0.008) == nil)
+}
+
 @Test func clickGuardStabilizesPressThenAllowsDrag() {
     var guardState = SiriRemoteClickGuard(stabilizationInterval: 0.12)
 
